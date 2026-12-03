@@ -15,11 +15,13 @@ import {
   LogOut,
   Sun,
   Moon,
+  Download,
 } from 'lucide-react';
 import { useAuth } from './Auth/AuthProvider';
 import { DEFAULT_PROFILE, DEFAULT_TASKS, storage, STORAGE_KEYS } from '@/lib/storage';
 import { Profile, TaskItem } from '@/lib/types';
 import { useTheme } from './ThemeProvider';
+import { usePwa } from './PWA/PwaProvider';
 
 export function Sidebar() {
   const pathname = usePathname();
@@ -28,6 +30,9 @@ export function Sidebar() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const { currentTheme, themePreset, setTheme } = useTheme();
   const { user, signOut } = useAuth();
+  const { isInstalled, platform, canPromptInstall, triggerInstall } = usePwa();
+  const showInstallButton =
+    !isInstalled && (canPromptInstall || platform === 'ios' || platform === 'desktop');
 
   useEffect(() => {
     const loadData = () => {
@@ -236,6 +241,17 @@ export function Sidebar() {
 
         {/* Footer Profile Mini Card */}
         <div className="p-4 border-t border-border bg-card space-y-2">
+          {showInstallButton && (
+            <button
+              type="button"
+              onClick={() => triggerInstall()}
+              className="w-full py-2.5 px-3 rounded-2xl bg-accent/15 hover:bg-accent/25 text-accent border border-accent/35 text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer"
+            >
+              <Download size={15} />
+              Install App
+            </button>
+          )}
+
           <Link
             href="/settings"
             className="flex items-center gap-3.5 p-3 rounded-2xl hover:bg-card-hover transition-colors group"

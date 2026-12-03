@@ -50,6 +50,19 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     const selected = THEME_PRESETS.find((p) => p.id === themeId) || THEME_PRESETS[0];
     document.documentElement.classList.add(selected.cssClass);
     document.documentElement.classList.toggle('dark', selected.isDark);
+
+    // Sync browser / PWA status bar theme-color meta tag
+    const themeColorMetas = document.querySelectorAll('meta[name="theme-color"]');
+    if (themeColorMetas.length > 0) {
+      themeColorMetas.forEach((meta) => {
+        meta.setAttribute('content', selected.bgPreview);
+      });
+    } else {
+      const meta = document.createElement('meta');
+      meta.name = 'theme-color';
+      meta.content = selected.bgPreview;
+      document.head.appendChild(meta);
+    }
   };
 
   const setTheme = (themeId: string) => {

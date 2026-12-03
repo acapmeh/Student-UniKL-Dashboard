@@ -1,17 +1,33 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import { ThemeProvider } from '@/components/ThemeProvider';
 import { AuthProvider } from '@/components/Auth/AuthProvider';
 import { LoginGate } from '@/components/Auth/LoginGate';
 import { Sidebar } from '@/components/Sidebar';
+import { PwaProvider } from '@/components/PWA/PwaProvider';
+
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
+  themeColor: '#081226',
+};
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://student-unikl-dashboard.netlify.app'),
   title: 'UniKL Student Dashboard — Academic & Timetable Hub',
   description: 'Personal university student dashboard for timetable, GPA/CGPA results, and achievements.',
+  manifest: '/manifest.webmanifest',
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'black-translucent',
+    title: 'UniKL Hub',
+  },
   icons: {
     icon: [
       { url: '/favicon.ico', sizes: 'any' },
+      { url: '/icon-192.png', type: 'image/png', sizes: '192x192' },
+      { url: '/icon-512.png', type: 'image/png', sizes: '512x512' },
       { url: '/icon.png', type: 'image/png', sizes: '512x512' },
     ],
     apple: [
@@ -69,21 +85,23 @@ export default function RootLayout({
       <body className="antialiased min-h-screen bg-bg text-fg selection:bg-accent selection:text-accent-fg">
         <ThemeProvider>
           <AuthProvider>
-            <LoginGate>
-              <div className="flex min-h-screen w-full overflow-x-clip">
-                <Sidebar />
-                <main className="flex-1 min-w-0 w-full lg:pl-72 pt-16 lg:pt-0 min-h-screen flex flex-col">
-                  <div className="flex-1 max-w-7xl w-full min-w-0 mx-auto p-3.5 sm:p-6 lg:p-8">
-                    {children}
-                  </div>
-                  <footer className="py-6 px-4 sm:px-8 border-t border-border text-center text-xs text-muted">
-                    <p>
-                      Universiti Kuala Lumpur Student Dashboard • Supabase Cloud & Local Storage Powered
-                    </p>
-                  </footer>
-                </main>
-              </div>
-            </LoginGate>
+            <PwaProvider>
+              <LoginGate>
+                <div className="flex min-h-screen w-full overflow-x-clip">
+                  <Sidebar />
+                  <main className="flex-1 min-w-0 w-full lg:pl-72 pt-16 lg:pt-0 min-h-screen flex flex-col">
+                    <div className="flex-1 max-w-7xl w-full min-w-0 mx-auto p-3.5 sm:p-6 lg:p-8">
+                      {children}
+                    </div>
+                    <footer className="py-6 px-4 sm:px-8 border-t border-border text-center text-xs text-muted">
+                      <p>
+                        Universiti Kuala Lumpur Student Dashboard • Supabase Cloud & Local Storage Powered
+                      </p>
+                    </footer>
+                  </main>
+                </div>
+              </LoginGate>
+            </PwaProvider>
           </AuthProvider>
         </ThemeProvider>
       </body>

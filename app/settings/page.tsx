@@ -4,6 +4,7 @@ import React from 'react';
 import { Palette, Sparkles } from 'lucide-react';
 import { ThemePresets } from '@/components/Settings/ThemePresets';
 import { ProfileForm } from '@/components/Settings/ProfileForm';
+import { InstallAppCard } from '@/components/Settings/InstallAppCard';
 
 export default function SettingsPage() {
   return (
@@ -43,6 +44,9 @@ export default function SettingsPage() {
 
       {/* Theme Presets */}
       <ThemePresets />
+
+      {/* App Installation & Offline Mode */}
+      <InstallAppCard />
 
       {/* Profile Form & Data Backup */}
       <ProfileForm />

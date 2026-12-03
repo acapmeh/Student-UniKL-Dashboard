@@ -1,0 +1,75 @@
+{
+  "id": "/",
+  "name": "UniKL Student Dashboard",
+  "short_name": "UniKL Hub",
+  "description": "Personal UniKL student dashboard for timetable, tasks, GPA/CGPA calculator, and academic milestones.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#081226",
+  "theme_color": "#081226",
+  "categories": ["education", "productivity"],
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "My Timetable",
+      "short_name": "Timetable",
+      "description": "Open weekly timetable and study plan",
+      "url": "/timetable/",
+      "icons": [
+        {
+          "src": "/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Results & CGPA",
+      "short_name": "CGPA",
+      "description": "View grades and What-If CGPA simulator",
+      "url": "/results/",
+      "icons": [
+        {
+          "src": "/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Tasks & Deadlines",
+      "short_name": "Tasks",
+      "description": "Check assignment deadlines and progress",
+      "url": "/tasks/",
+      "icons": [
+        {
+          "src": "/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ]
+}
