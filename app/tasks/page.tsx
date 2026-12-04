@@ -17,6 +17,7 @@ import { storage, STORAGE_KEYS, DEFAULT_TASKS } from '@/lib/storage';
 import { TaskItem, TaskType } from '@/lib/types';
 import { formatDateDMY, formatTime12h } from '@/lib/timeUtils';
 import { UrgencyBadgePill } from '@/components/Tasks/UrgencyBadgePill';
+import { VleSmartLink } from '@/components/Dashboard/VleSmartLink';
 
 export default function TasksPage() {
   const [tasks, setTasks] = useState<TaskItem[]>([]);
@@ -353,15 +354,13 @@ export default function TasksPage() {
                         Due: <strong className="text-fg">{formatDateDMY(task.dueDate)}</strong> {formatTime12h(task.dueTime)}
                       </span>
                       {task.submissionLink && (
-                        <a
-                          href={task.submissionLink}
-                          target="_blank"
-                          rel="noopener noreferrer"
+                        <VleSmartLink
+                          url={task.submissionLink}
                           className="flex items-center gap-1 text-accent font-semibold hover:underline"
                         >
                           <ExternalLink size={12} />
                           <span>Submit via VLE</span>
-                        </a>
+                        </VleSmartLink>
                       )}
                     </div>
                   </div>
