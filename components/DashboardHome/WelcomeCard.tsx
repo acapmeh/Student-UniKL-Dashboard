@@ -27,13 +27,10 @@ export function WelcomeCard() {
   }, []);
 
   return (
-    <div className="relative overflow-hidden rounded-3xl bg-card border border-border p-5 sm:p-8 lg:p-10 shadow-card">
-      {/* Decorative gradient glow */}
-      <div className="absolute top-0 right-0 -mt-10 -mr-10 w-72 h-72 bg-accent/15 rounded-full blur-3xl pointer-events-none" />
-
-      <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
+    <div className="relative overflow-hidden rounded-3xl bg-card border border-border p-4 sm:p-5 lg:p-6 shadow-card">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 sm:gap-6">
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 mb-3">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 mb-2.5">
             {/* Exact Image 2 (UniKL Badge) strictly from user */}
             <div className="bg-white px-2.5 py-1 rounded-xl shadow-xs border-2 border-[#F0A71B] shadow-[0_0_12px_rgba(240,167,27,0.25)] flex items-center shrink-0">
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -54,19 +51,16 @@ export function WelcomeCard() {
             </span>
           </div>
 
-          <h1 className="text-xl sm:text-2xl md:text-3xl lg:text-4xl font-extrabold text-fg tracking-tight leading-snug break-words">
+          <h1 className="text-xl sm:text-2xl lg:text-3xl font-extrabold text-fg tracking-tight leading-snug break-words">
             {greeting},{' '}
             <span className="text-fg font-black">
               {profile.name}!
             </span>{' '}
             👋
           </h1>
-          <p className="mt-2 text-xs sm:text-sm md:text-base text-muted max-w-2xl leading-relaxed">
-            Welcome back to your academic space. Track your semester timetable, monitor your CGPA, and document your university milestones.
-          </p>
         </div>
 
-        <div className="w-full md:w-auto flex flex-row md:flex-col items-center md:items-end justify-between md:justify-center p-4 sm:p-5 rounded-2xl bg-bg/90 border border-border shadow-sm shrink-0">
+        <div className="w-full md:w-auto flex flex-row md:flex-col items-center md:items-end justify-between md:justify-center p-3.5 sm:p-4 rounded-2xl bg-bg/90 border border-border shadow-sm shrink-0">
           <div>
             <div className="flex items-center gap-2 text-xs font-bold text-muted uppercase tracking-wider">
               <Award size={16} className="text-accent" />

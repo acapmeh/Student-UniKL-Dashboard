@@ -6,16 +6,19 @@ import {
   Plus,
   Search,
   CheckCircle2,
+  Circle,
   Calendar,
   ExternalLink,
   Trash2,
   Edit2,
   X,
   Sparkles,
+  ArrowUpDown,
 } from 'lucide-react';
 import { storage, STORAGE_KEYS, DEFAULT_TASKS } from '@/lib/storage';
 import { TaskItem, TaskType } from '@/lib/types';
 import { formatDateDMY, formatTime12h } from '@/lib/timeUtils';
+import { sortAndGroupTasks, TaskSortMode } from '@/lib/dashboardHelper';
 import { UrgencyBadgePill } from '@/components/Tasks/UrgencyBadgePill';
 import { VleSmartLink } from '@/components/Dashboard/VleSmartLink';
 import { useAuth } from '@/components/Auth/AuthProvider';
@@ -29,6 +32,7 @@ export default function TasksPage() {
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const { user } = useAuth();
   const [activeTab, setActiveTab] = useState<'all' | 'pending' | 'due-this-week' | 'submitted'>('all');
+  const [sortBy, setSortBy] = useState<TaskSortMode>('dueDate');
   const [searchQuery, setSearchQuery] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
@@ -168,63 +172,160 @@ export default function TasksPage() {
     setIsModalOpen(false);
   };
 
-  const isDueThisWeek = (dueDateStr: string) => {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const due = new Date(dueDateStr);
-    due.setHours(0, 0, 0, 0);
-    const diffDays = Math.round((due.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-    return diffDays >= 0 && diffDays <= 7;
-  };
+  const now = new Date();
+  const allGrouped = sortAndGroupTasks(tasks, now, sortBy);
 
-  // Filter tasks based on activeTab and searchQuery
-  const filteredTasks = tasks.filter((task) => {
-    const matchesSearch =
-      task.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      task.courseCode.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (task.notes && task.notes.toLowerCase().includes(searchQuery.toLowerCase()));
-
-    if (!matchesSearch) return false;
-
-    if (activeTab === 'pending') return task.status === 'Pending';
-    if (activeTab === 'submitted') return task.status === 'Submitted';
-    if (activeTab === 'due-this-week') return task.status === 'Pending' && isDueThisWeek(task.dueDate);
-    return true;
+  const searchedTasks = tasks.filter((task) => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      task.title.toLowerCase().includes(q) ||
+      task.courseCode.toLowerCase().includes(q) ||
+      (task.notes && task.notes.toLowerCase().includes(q))
+    );
   });
 
+  const filteredGrouped = sortAndGroupTasks(searchedTasks, now, sortBy);
+
+  const filteredPendingSorted = [...filteredGrouped.dueThisWeek, ...filteredGrouped.upcoming].sort((a, b) => {
+    if (sortBy === 'weightage') {
+      const wDiff = (b.weightage ?? 0) - (a.weightage ?? 0);
+      if (wDiff !== 0) return wDiff;
+    }
+    return a.dueDate.localeCompare(b.dueDate);
+  });
+
+  const singleTabTasks =
+    activeTab === 'due-this-week'
+      ? filteredGrouped.dueThisWeek
+      : activeTab === 'pending'
+      ? filteredPendingSorted
+      : activeTab === 'submitted'
+      ? filteredGrouped.submitted
+      : [];
+
   const totalCount = tasks.length;
-  const submittedCount = tasks.filter((t) => t.status === 'Submitted').length;
+  const submittedCount = allGrouped.submitted.length;
   const pendingCount = totalCount - submittedCount;
-  const dueThisWeekCount = tasks.filter((t) => t.status === 'Pending' && isDueThisWeek(t.dueDate)).length;
+  const dueThisWeekCount = allGrouped.dueThisWeek.length;
   const completionRate = totalCount > 0 ? Math.round((submittedCount / totalCount) * 100) : 0;
+
+  const renderTaskCard = (task: TaskItem) => {
+    const isSubmitted = task.status === 'Submitted';
+
+    return (
+      <div
+        key={task.id}
+        className={`p-4 sm:p-5 rounded-3xl border transition-all flex flex-col md:flex-row md:items-center justify-between gap-4 ${
+          isSubmitted
+            ? 'bg-card/60 border-border/60 opacity-85'
+            : 'bg-card border-border hover:border-accent/40 shadow-xs'
+        }`}
+      >
+        <div className="flex items-start gap-3.5 sm:gap-4 flex-1 min-w-0">
+          <button
+            onClick={() => toggleStatus(task.id)}
+            className={`mt-1 p-1.5 rounded-full border transition-all shrink-0 ${
+              isSubmitted
+                ? 'bg-emerald-600 dark:bg-emerald-500 text-white border-emerald-600 dark:border-emerald-500'
+                : 'bg-bg border-border hover:border-accent text-muted hover:text-accent'
+            }`}
+            title={isSubmitted ? 'Mark as Pending' : 'Mark as Submitted'}
+          >
+            {isSubmitted ? <CheckCircle2 size={20} /> : <Circle size={20} />}
+          </button>
+
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-xs font-mono font-bold text-accent px-2 py-0.5 rounded-lg bg-accent/15">
+                {task.courseCode}
+              </span>
+              <span className="text-xs font-bold uppercase text-muted bg-bg px-2 py-0.5 rounded-lg border border-border">
+                {task.type}
+              </span>
+              {task.weightage ? (
+                <span className="text-xs font-semibold text-muted">
+                  {task.weightage}% weightage
+                </span>
+              ) : null}
+            </div>
+
+            <h3
+              className={`text-base font-bold text-fg mt-2 break-words ${
+                isSubmitted ? 'line-through text-muted' : ''
+              }`}
+            >
+              {task.title}
+            </h3>
+
+            {task.notes && (
+              <p className="text-xs text-muted mt-1 leading-relaxed max-w-2xl">
+                {task.notes}
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mt-3 text-xs text-muted">
+              <span className="flex items-center gap-1.5 font-medium">
+                <Calendar size={13} className="text-accent shrink-0" />
+                Due: <strong className="text-fg">{formatDateDMY(task.dueDate)}</strong> {formatTime12h(task.dueTime)}
+              </span>
+              {task.submissionLink && (
+                <VleSmartLink
+                  url={task.submissionLink}
+                  className="flex items-center gap-1 text-accent font-semibold hover:underline"
+                >
+                  <ExternalLink size={12} />
+                  <span>Submit via VLE</span>
+                </VleSmartLink>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between md:justify-end gap-3 pt-3 md:pt-0 border-t md:border-t-0 border-border/60 shrink-0">
+          <UrgencyBadgePill dueDate={task.dueDate} status={task.status} size="md" />
+
+          <div className="flex items-center gap-1.5">
+            <button
+              onClick={() => handleOpenEdit(task)}
+              className="p-2 rounded-xl text-muted hover:text-accent hover:bg-bg transition-colors"
+              title="Edit Task"
+            >
+              <Edit2 size={16} />
+            </button>
+            <button
+              onClick={() => handleDelete(task.id)}
+              className="p-2 rounded-xl text-muted hover:text-rose-400 hover:bg-bg transition-colors"
+              title="Delete Task"
+            >
+              <Trash2 size={16} />
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="space-y-6 animate-fadeIn pb-14 max-w-6xl mx-auto">
-      {/* Banner */}
-      <div className="p-6 sm:p-9 rounded-3xl bg-card border border-border shadow-card relative overflow-hidden">
-        <div className="absolute top-0 right-0 p-8 opacity-10 pointer-events-none">
-          <CheckSquare size={160} className="text-accent" />
-        </div>
-
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
+      {/* Compact Header & Metrics */}
+      <div className="p-5 sm:p-6 rounded-3xl bg-card border border-border shadow-card">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2 mb-2">
+            <div className="flex items-center gap-2 mb-1.5">
               <span className="text-xs px-3 py-1 rounded-full bg-accent/20 text-accent font-bold border border-accent/30 flex items-center gap-1.5">
-                <Sparkles size={14} />
+                <Sparkles size={13} />
                 Semester 4 Academic Deadlines
               </span>
             </div>
-            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black text-fg tracking-tight">
+            <h1 className="text-2xl sm:text-3xl font-black text-fg tracking-tight">
               Assignments, Quizzes & Tasks
             </h1>
-            <p className="text-sm text-muted mt-2 max-w-xl">
-              Track coursework submission dates, project milestones, and lab reports across all your enrolled subjects.
-            </p>
           </div>
 
           <button
             onClick={handleOpenAdd}
-            className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl text-sm font-bold bg-accent text-accent-fg hover:opacity-90 shadow-glow transition-all shrink-0 w-fit"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl text-sm font-bold bg-accent text-accent-fg hover:opacity-90 shadow-glow transition-all shrink-0 w-fit"
           >
             <Plus size={18} />
             <span>Add New Assignment</span>
@@ -232,32 +333,32 @@ export default function TasksPage() {
         </div>
 
         {/* Progress & Metrics */}
-        <div className="mt-6 pt-6 border-t border-border grid grid-cols-2 sm:grid-cols-4 gap-4">
-          <div className="p-4 rounded-2xl bg-bg/60 border border-border">
+        <div className="mt-5 pt-5 border-t border-border grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="p-3.5 rounded-2xl bg-bg/60 border border-border">
             <span className="text-xs text-muted font-bold uppercase">Total Tasks</span>
-            <p className="text-2xl font-black text-fg mt-1">{totalCount}</p>
+            <p className="text-2xl font-black text-fg mt-0.5">{totalCount}</p>
           </div>
-          <div className="p-4 rounded-2xl bg-bg/60 border border-border">
+          <div className="p-3.5 rounded-2xl bg-bg/60 border border-border">
             <span className="text-xs text-muted font-bold uppercase">Pending</span>
-            <p className="text-2xl font-black text-amber-700 dark:text-amber-400 mt-1">{pendingCount}</p>
+            <p className="text-2xl font-black text-amber-700 dark:text-amber-400 mt-0.5">{pendingCount}</p>
           </div>
-          <div className="p-4 rounded-2xl bg-bg/60 border border-border">
+          <div className="p-3.5 rounded-2xl bg-bg/60 border border-border">
             <span className="text-xs text-muted font-bold uppercase">Due This Week</span>
-            <p className="text-2xl font-black text-rose-700 dark:text-rose-400 mt-1">{dueThisWeekCount}</p>
+            <p className="text-2xl font-black text-rose-700 dark:text-rose-400 mt-0.5">{dueThisWeekCount}</p>
           </div>
-          <div className="p-4 rounded-2xl bg-bg/60 border border-border">
+          <div className="p-3.5 rounded-2xl bg-bg/60 border border-border">
             <span className="text-xs text-muted font-bold uppercase">Completion</span>
-            <p className="text-2xl font-black text-emerald-700 dark:text-emerald-400 mt-1">{completionRate}%</p>
+            <p className="text-2xl font-black text-emerald-700 dark:text-emerald-400 mt-0.5">{completionRate}%</p>
           </div>
         </div>
       </div>
 
-      {/* Filter Tabs & Search */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-2xl bg-card border border-border w-full sm:w-auto">
+      {/* Filter Tabs, Sort & Search */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-2xl bg-card border border-border w-full lg:w-auto">
           <button
             onClick={() => setActiveTab('all')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
               activeTab === 'all'
                 ? 'bg-accent text-accent-fg shadow-xs'
                 : 'text-muted hover:text-fg'
@@ -267,7 +368,7 @@ export default function TasksPage() {
           </button>
           <button
             onClick={() => setActiveTab('due-this-week')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
               activeTab === 'due-this-week'
                 ? 'bg-accent text-accent-fg shadow-xs'
                 : 'text-muted hover:text-fg'
@@ -277,7 +378,7 @@ export default function TasksPage() {
           </button>
           <button
             onClick={() => setActiveTab('pending')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
               activeTab === 'pending'
                 ? 'bg-accent text-accent-fg shadow-xs'
                 : 'text-muted hover:text-fg'
@@ -287,7 +388,7 @@ export default function TasksPage() {
           </button>
           <button
             onClick={() => setActiveTab('submitted')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
               activeTab === 'submitted'
                 ? 'bg-accent text-accent-fg shadow-xs'
                 : 'text-muted hover:text-fg'
@@ -297,123 +398,60 @@ export default function TasksPage() {
           </button>
         </div>
 
-        {/* Search */}
-        <div className="relative w-full sm:w-72">
-          <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" />
-          <input
-            type="text"
-            placeholder="Search by title or subject..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-card border border-border focus:border-accent text-fg text-xs font-semibold outline-none transition-colors"
-          />
+        {/* Sort Toggle & Search */}
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full lg:w-auto">
+          <button
+            onClick={() => setSortBy((prev) => (prev === 'dueDate' ? 'weightage' : 'dueDate'))}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-card border border-border hover:border-accent/50 text-xs font-bold text-fg transition-colors shrink-0"
+            title="Toggle task sort order"
+          >
+            <ArrowUpDown size={14} className="text-accent" />
+            <span>Sort: {sortBy === 'dueDate' ? 'Due Date' : 'Weightage'}</span>
+          </button>
+
+          <div className="relative w-full sm:w-64">
+            <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" />
+            <input
+              type="text"
+              placeholder="Search by title or subject..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-card border border-border focus:border-accent text-fg text-xs font-semibold outline-none transition-colors"
+            />
+          </div>
         </div>
       </div>
 
-      {/* Task List Cards */}
-      <div className="space-y-3">
-        {filteredTasks.length === 0 ? (
+      {/* Task List Cards (Time-horizon groups on All tab) */}
+      <div className="space-y-6">
+        {searchedTasks.length === 0 || (activeTab !== 'all' && singleTabTasks.length === 0) ? (
           <div className="p-12 text-center rounded-3xl bg-card border border-border text-muted">
             <CheckSquare size={36} className="mx-auto mb-3 opacity-30 text-accent" />
             <p className="text-sm font-bold text-fg">No tasks match your filter.</p>
             <p className="text-xs text-muted mt-1">Try switching tabs or click &quot;Add New Assignment&quot;.</p>
           </div>
+        ) : activeTab === 'all' ? (
+          [
+            { key: 'dueThisWeek', label: 'Due This Week', items: filteredGrouped.dueThisWeek },
+            { key: 'upcoming', label: 'Upcoming', items: filteredGrouped.upcoming },
+            { key: 'submitted', label: 'Submitted', items: filteredGrouped.submitted },
+          ]
+            .filter((group) => group.items.length > 0)
+            .map((group) => (
+              <section key={group.key} className="space-y-3">
+                <div className="flex items-center justify-between px-1">
+                  <h2 className="text-xs font-extrabold uppercase tracking-wider text-muted flex items-center gap-2">
+                    <span>{group.label}</span>
+                    <span className="px-2 py-0.5 rounded-full bg-card border border-border text-fg">
+                      {group.items.length}
+                    </span>
+                  </h2>
+                </div>
+                <div className="space-y-3">{group.items.map(renderTaskCard)}</div>
+              </section>
+            ))
         ) : (
-          filteredTasks.map((task) => {
-            const isSubmitted = task.status === 'Submitted';
-
-            return (
-              <div
-                key={task.id}
-                className={`p-5 rounded-3xl border transition-all flex flex-col md:flex-row md:items-center justify-between gap-4 ${
-                  isSubmitted
-                    ? 'bg-card/60 border-border/60 opacity-85'
-                    : 'bg-card border-border hover:border-accent/40 shadow-xs'
-                }`}
-              >
-                <div className="flex items-start gap-4 flex-1 min-w-0">
-                  <button
-                    onClick={() => toggleStatus(task.id)}
-                    className={`mt-1 p-2 rounded-xl border transition-all shrink-0 ${
-                      isSubmitted
-                        ? 'bg-emerald-600 dark:bg-emerald-500 text-white border-emerald-600 dark:border-emerald-500'
-                        : 'bg-bg border-border hover:border-accent text-muted hover:text-accent'
-                    }`}
-                    title={isSubmitted ? 'Mark as Pending' : 'Mark as Submitted'}
-                  >
-                    <CheckCircle2 size={20} />
-                  </button>
-
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-xs font-mono font-bold text-accent px-2 py-0.5 rounded-lg bg-accent/15">
-                        {task.courseCode}
-                      </span>
-                      <span className="text-xs font-bold uppercase text-muted bg-bg px-2 py-0.5 rounded-lg border border-border">
-                        {task.type}
-                      </span>
-                      {task.weightage ? (
-                        <span className="text-xs font-semibold text-muted">
-                          {task.weightage}% weightage
-                        </span>
-                      ) : null}
-                    </div>
-
-                    <h3
-                      className={`text-base font-bold text-fg mt-2 break-words ${
-                        isSubmitted ? 'line-through text-muted' : ''
-                      }`}
-                    >
-                      {task.title}
-                    </h3>
-
-                    {task.notes && (
-                      <p className="text-xs text-muted mt-1 leading-relaxed max-w-2xl">
-                        {task.notes}
-                      </p>
-                    )}
-
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mt-3 text-xs text-muted">
-                      <span className="flex items-center gap-1.5 font-medium">
-                        <Calendar size={13} className="text-accent shrink-0" />
-                        Due: <strong className="text-fg">{formatDateDMY(task.dueDate)}</strong> {formatTime12h(task.dueTime)}
-                      </span>
-                      {task.submissionLink && (
-                        <VleSmartLink
-                          url={task.submissionLink}
-                          className="flex items-center gap-1 text-accent font-semibold hover:underline"
-                        >
-                          <ExternalLink size={12} />
-                          <span>Submit via VLE</span>
-                        </VleSmartLink>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between md:justify-end gap-3 pt-3 md:pt-0 border-t md:border-t-0 border-border/60 shrink-0">
-                  <UrgencyBadgePill dueDate={task.dueDate} status={task.status} size="md" />
-
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      onClick={() => handleOpenEdit(task)}
-                      className="p-2 rounded-xl text-muted hover:text-accent hover:bg-bg transition-colors"
-                      title="Edit Task"
-                    >
-                      <Edit2 size={16} />
-                    </button>
-                    <button
-                      onClick={() => handleDelete(task.id)}
-                      className="p-2 rounded-xl text-muted hover:text-rose-400 hover:bg-bg transition-colors"
-                      title="Delete Task"
-                    >
-                      <Trash2 size={16} />
-                    </button>
-                  </div>
-                </div>
-              </div>
-            );
-          })
+          <div className="space-y-3">{singleTabTasks.map(renderTaskCard)}</div>
         )}
       </div>
 

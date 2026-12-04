@@ -85,44 +85,44 @@ export function CgpaCard({ layout = 'grid' }: CgpaCardProps) {
           </div>
 
           {/* 2 Stats Cards Side by Side */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+          <div className="grid grid-cols-2 gap-3.5">
             {/* Credits Card */}
-            <div className="rounded-3xl bg-card border border-border p-5 sm:p-6 flex flex-col justify-between shadow-card">
-              <div className="flex items-center justify-between text-muted">
-                <span className="text-xs font-bold uppercase tracking-wider">Total Credits</span>
-                <div className="w-9 h-9 rounded-xl bg-bg border border-border flex items-center justify-center text-accent">
-                  <BookCheck size={18} />
+            <div className="rounded-3xl bg-card border border-border p-4 sm:p-5 flex flex-col justify-between shadow-card min-w-0">
+              <div className="flex items-center justify-between text-muted gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider truncate">Total Credits</span>
+                <div className="w-8 h-8 rounded-xl bg-bg border border-border flex items-center justify-center text-accent shrink-0">
+                  <BookCheck size={16} />
                 </div>
               </div>
 
-              <div className="my-2.5">
-                <div className="text-3xl sm:text-4xl font-black text-fg">{stats.totalCreditHoursAll}</div>
-                <p className="text-xs text-muted mt-0.5 font-medium">Credit hours completed</p>
+              <div className="my-2">
+                <div className="text-2xl sm:text-3xl font-black text-fg">{stats.totalCreditHoursAll}</div>
+                <p className="text-xs text-muted mt-0.5 font-medium">Credit hours</p>
               </div>
 
-              <div className="text-xs text-muted flex items-center gap-1.5 font-medium">
-                <TrendingUp size={13} className="text-emerald-400" />
-                <span>Includes transfer & non-graded</span>
+              <div className="text-[11px] text-muted flex items-center gap-1.5 font-medium">
+                <TrendingUp size={12} className="text-emerald-400 shrink-0" />
+                <span className="truncate">Includes non-graded</span>
               </div>
             </div>
 
             {/* Courses Enrolled Card */}
-            <div className="rounded-3xl bg-card border border-border p-5 sm:p-6 flex flex-col justify-between shadow-card">
-              <div className="flex items-center justify-between text-muted">
-                <span className="text-xs font-bold uppercase tracking-wider">Courses Taken</span>
-                <div className="w-9 h-9 rounded-xl bg-bg border border-border flex items-center justify-center text-accent">
-                  <Award size={18} />
+            <div className="rounded-3xl bg-card border border-border p-4 sm:p-5 flex flex-col justify-between shadow-card min-w-0">
+              <div className="flex items-center justify-between text-muted gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider truncate">Courses Taken</span>
+                <div className="w-8 h-8 rounded-xl bg-bg border border-border flex items-center justify-center text-accent shrink-0">
+                  <Award size={16} />
                 </div>
               </div>
 
-              <div className="my-2.5">
-                <div className="text-3xl sm:text-4xl font-black text-fg">{totalSubjects}</div>
-                <p className="text-xs text-muted mt-0.5 font-medium">Total subjects recorded</p>
+              <div className="my-2">
+                <div className="text-2xl sm:text-3xl font-black text-fg">{totalSubjects}</div>
+                <p className="text-xs text-muted mt-0.5 font-medium">Total subjects</p>
               </div>
 
-              <div className="text-xs text-muted flex items-center gap-1.5 font-medium">
+              <div className="text-[11px] text-muted flex items-center gap-1.5 font-medium">
                 <span className="text-accent font-bold">{semesters.length}</span>
-                <span>academic semesters</span>
+                <span className="truncate">semesters</span>
               </div>
             </div>
           </div>

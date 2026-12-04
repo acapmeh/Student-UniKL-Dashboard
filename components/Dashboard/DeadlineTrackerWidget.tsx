@@ -5,6 +5,7 @@ import Link from 'next/link';
 import {
   Clock,
   CheckCircle2,
+  Circle,
   Plus,
   ArrowRight,
   Sparkles,
@@ -165,14 +166,14 @@ export function DeadlineTrackerWidget() {
                   <div className="flex items-start gap-3 flex-1 min-w-0">
                     <button
                       onClick={(e) => toggleTaskStatus(task.id, e)}
-                      className={`mt-0.5 p-1 rounded-lg border transition-all shrink-0 ${
+                      className={`mt-0.5 p-1 rounded-full border transition-all shrink-0 ${
                         isSubmitted
                           ? 'bg-emerald-600 dark:bg-emerald-500 text-white border-emerald-600 dark:border-emerald-500'
                           : 'bg-card border-border hover:border-accent text-muted hover:text-accent'
                       }`}
                       title={isSubmitted ? 'Mark as Pending' : 'Mark as Submitted'}
                     >
-                      <CheckCircle2 size={16} />
+                      {isSubmitted ? <CheckCircle2 size={16} /> : <Circle size={16} />}
                     </button>
 
                     <div className="min-w-0 flex-1">

@@ -22,6 +22,7 @@ import { DEFAULT_PROFILE, DEFAULT_TASKS, storage, STORAGE_KEYS } from '@/lib/sto
 import { Profile, TaskItem } from '@/lib/types';
 import { useTheme } from './ThemeProvider';
 import { usePwa } from './PWA/PwaProvider';
+import { NextClassTopBar } from './Dashboard/NextClassTopBar';
 
 export function Sidebar() {
   const pathname = usePathname();
@@ -121,8 +122,8 @@ export function Sidebar() {
           </Link>
         </div>
 
-        <div className="flex items-center gap-2">
-          <span className="text-xs text-accent font-bold max-w-[110px] sm:max-w-none truncate">{profile.currentSemester}</span>
+        <div className="flex items-center gap-2 min-w-0">
+          <NextClassTopBar variant="mobile" fallbackLabel={profile.currentSemester} />
         </div>
       </header>
 

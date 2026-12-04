@@ -4,6 +4,7 @@ import { ThemeProvider } from '@/components/ThemeProvider';
 import { AuthProvider } from '@/components/Auth/AuthProvider';
 import { LoginGate } from '@/components/Auth/LoginGate';
 import { Sidebar } from '@/components/Sidebar';
+import { NextClassTopBar } from '@/components/Dashboard/NextClassTopBar';
 import { PwaProvider } from '@/components/PWA/PwaProvider';
 
 export const viewport: Viewport = {
@@ -90,6 +91,7 @@ export default function RootLayout({
                 <div className="flex min-h-screen w-full overflow-x-clip">
                   <Sidebar />
                   <main className="flex-1 min-w-0 w-full lg:pl-72 pt-16 lg:pt-0 min-h-screen flex flex-col">
+                    <NextClassTopBar variant="desktop" />
                     <div className="flex-1 max-w-7xl w-full min-w-0 mx-auto p-3.5 sm:p-6 lg:p-8">
                       {children}
                     </div>
