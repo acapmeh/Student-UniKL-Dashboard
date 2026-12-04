@@ -26,9 +26,9 @@ export const DEFAULT_PROFILE: Profile = {
   currentSemester: 'Semester 4',
   targetCgpa: 3.85,
   advisor: {
-    name: 'Assoc. Prof. Dr. Azman Bin Ahmad',
-    email: 'azman.ahmad@unikl.edu.my',
-    phone: '+60 12-345 6789',
+    name: '',
+    email: '',
+    phone: '',
   },
 };
 

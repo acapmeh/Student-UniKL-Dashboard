@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import Link from 'next/link';
 import {
   ExternalLink,
   BookOpen,
@@ -12,34 +11,63 @@ import {
   MessageCircle,
   Settings,
   Sparkles,
+  PlusCircle,
 } from 'lucide-react';
 import { storage, STORAGE_KEYS, DEFAULT_PROFILE } from '@/lib/storage';
-import { Profile } from '@/lib/types';
+import { AcademicAdvisor, Profile } from '@/lib/types';
 import { VleSmartLink } from './VleSmartLink';
+import { AdvisorEditModal } from './AdvisorEditModal';
+import { useAuth } from '@/components/Auth/AuthProvider';
+import { loadAndMergeProfile, syncProfileUpsert } from '@/lib/cloudSync';
+import {
+  getAdvisorDisplayState,
+  hadLegacyAdvisorSample,
+  sanitizeAdvisor,
+} from '@/lib/advisorHelper';
 
 export function QuickLaunchDock() {
   const [profile, setProfile] = useState<Profile>(DEFAULT_PROFILE);
+  const [isAdvisorModalOpen, setIsAdvisorModalOpen] = useState(false);
+  const { user } = useAuth();
 
   useEffect(() => {
     const loadProfile = () => {
       const p = storage.get<Profile>(STORAGE_KEYS.PROFILE, DEFAULT_PROFILE);
+      if (hadLegacyAdvisorSample(p.advisor)) {
+        const cleaned: Profile = {
+          ...p,
+          advisor: sanitizeAdvisor(p.advisor),
+        };
+        storage.set(STORAGE_KEYS.PROFILE, cleaned);
+        setProfile(cleaned);
+        return;
+      }
       setProfile(p);
     };
 
     loadProfile();
+    if (user?.id) {
+      void loadAndMergeProfile(user.id).then((merged) => {
+        setProfile(merged);
+      });
+    }
+
     const handleUpdate = () => loadProfile();
     window.addEventListener('dashboard_storage_update', handleUpdate);
     return () => window.removeEventListener('dashboard_storage_update', handleUpdate);
-  }, []);
+  }, [user?.id]);
 
-  const advisor = profile.advisor || {
-    name: 'Assoc. Prof. Dr. Azman Bin Ahmad',
-    email: 'azman.ahmad@unikl.edu.my',
-    phone: '+60 12-345 6789',
+  const advisorState = getAdvisorDisplayState(profile.advisor);
+
+  const handleSaveAdvisor = async (nextAdvisor: AcademicAdvisor) => {
+    const updated: Profile = {
+      ...profile,
+      advisor: sanitizeAdvisor(nextAdvisor),
+    };
+    const stamped = await syncProfileUpsert(updated, user?.id);
+    setProfile(stamped);
+    setIsAdvisorModalOpen(false);
   };
-
-  // Clean phone number for WhatsApp wa.me link
-  const cleanPhone = advisor.phone.replace(/[^0-9]/g, '');
 
   return (
     <div className="rounded-3xl bg-card border border-border p-5 sm:p-6 shadow-card transition-all">
@@ -160,18 +188,25 @@ export function QuickLaunchDock() {
                 <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-accent/10 text-accent">
                   Academic Advisor
                 </span>
-                <Link
-                  href="/settings#advisor"
+                <button
+                  type="button"
+                  onClick={() => setIsAdvisorModalOpen(true)}
                   className="p-1 text-muted hover:text-accent transition-colors rounded-lg hover:bg-card-hover"
-                  title="Configure Advisor Info in Settings"
+                  title="Edit Academic Advisor Details"
                 >
                   <Settings size={14} />
-                </Link>
+                </button>
               </div>
             </div>
             <div className="mt-3">
-              <h4 className="text-sm font-bold text-fg truncate">
-                {advisor.name}
+              <h4
+                className={`text-sm truncate ${
+                  advisorState.isNameEmpty
+                    ? 'font-medium italic text-muted'
+                    : 'font-bold text-fg'
+                }`}
+              >
+                {advisorState.displayName}
               </h4>
               <p className="text-xs text-muted mt-0.5">Penasihat Akademik (PA)</p>
             </div>
@@ -179,39 +214,94 @@ export function QuickLaunchDock() {
             <div className="mt-2.5 space-y-1 text-xs text-muted">
               <div className="flex items-center gap-1.5 truncate">
                 <Mail size={12} className="text-accent shrink-0" />
-                <span className="truncate">{advisor.email}</span>
+                <span
+                  className={`truncate ${
+                    advisorState.isEmailEmpty ? 'italic opacity-75' : ''
+                  }`}
+                >
+                  {advisorState.displayEmail}
+                </span>
               </div>
-              {advisor.phone && (
-                <div className="flex items-center gap-1.5 truncate">
-                  <Phone size={12} className="text-accent shrink-0" />
-                  <span className="truncate">{advisor.phone}</span>
-                </div>
-              )}
+              <div className="flex items-center gap-1.5 truncate">
+                <Phone size={12} className="text-accent shrink-0" />
+                <span
+                  className={`truncate ${
+                    advisorState.isPhoneEmpty ? 'italic opacity-75' : ''
+                  }`}
+                >
+                  {advisorState.displayPhone}
+                </span>
+              </div>
             </div>
           </div>
 
-          <div className="mt-3 pt-3 border-t border-border/60 grid grid-cols-2 gap-2">
-            <a
-              href={`mailto:${advisor.email}`}
-              className="px-2.5 py-1.5 rounded-xl bg-card hover:bg-card-hover border border-border text-fg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
-              title={`Email ${advisor.email}`}
-            >
-              <Mail size={13} className="text-accent" />
-              <span>Email</span>
-            </a>
-            <a
-              href={cleanPhone ? `https://wa.me/${cleanPhone}` : `tel:${advisor.phone}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="px-2.5 py-1.5 rounded-xl bg-card hover:bg-card-hover border border-border text-fg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
-              title="Call / WhatsApp Advisor"
-            >
-              <MessageCircle size={13} className="text-accent" />
-              <span>WhatsApp</span>
-            </a>
+          <div className="mt-3 pt-3 border-t border-border/60">
+            {!advisorState.hasAnyContact ? (
+              <button
+                type="button"
+                onClick={() => setIsAdvisorModalOpen(true)}
+                className="w-full px-3 py-1.5 rounded-xl bg-accent/15 hover:bg-accent/25 border border-accent/30 text-accent text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
+              >
+                <PlusCircle size={13} />
+                <span>Add Advisor Details</span>
+              </button>
+            ) : (
+              <div className="grid grid-cols-2 gap-2">
+                {advisorState.mailtoHref ? (
+                  <a
+                    href={advisorState.mailtoHref}
+                    className="px-2.5 py-1.5 rounded-xl bg-card hover:bg-card-hover border border-border text-fg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                    title={`Email ${advisorState.displayEmail}`}
+                  >
+                    <Mail size={13} className="text-accent" />
+                    <span>Email</span>
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setIsAdvisorModalOpen(true)}
+                    className="px-2.5 py-1.5 rounded-xl bg-card/50 border border-border text-muted text-xs font-semibold flex items-center justify-center gap-1.5 opacity-60 hover:opacity-90 transition-opacity"
+                    title="Add advisor email address"
+                  >
+                    <Mail size={13} />
+                    <span>Email</span>
+                  </button>
+                )}
+
+                {advisorState.whatsappHref ? (
+                  <a
+                    href={advisorState.whatsappHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-2.5 py-1.5 rounded-xl bg-card hover:bg-card-hover border border-border text-fg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                    title="WhatsApp Advisor"
+                  >
+                    <MessageCircle size={13} className="text-accent" />
+                    <span>WhatsApp</span>
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setIsAdvisorModalOpen(true)}
+                    className="px-2.5 py-1.5 rounded-xl bg-card/50 border border-border text-muted text-xs font-semibold flex items-center justify-center gap-1.5 opacity-60 hover:opacity-90 transition-opacity"
+                    title="Add advisor phone number"
+                  >
+                    <MessageCircle size={13} />
+                    <span>WhatsApp</span>
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>
+
+      <AdvisorEditModal
+        isOpen={isAdvisorModalOpen}
+        initialAdvisor={advisorState.advisor}
+        onClose={() => setIsAdvisorModalOpen(false)}
+        onSave={handleSaveAdvisor}
+      />
     </div>
   );
 }

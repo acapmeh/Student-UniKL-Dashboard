@@ -6,6 +6,7 @@ import { DEFAULT_PROFILE, storage, STORAGE_KEYS } from '@/lib/storage';
 import { Profile } from '@/lib/types';
 import { useAuth } from '@/components/Auth/AuthProvider';
 import { loadAndMergeProfile, syncProfileUpsert } from '@/lib/cloudSync';
+import { ADVISOR_PLACEHOLDERS, sanitizeAdvisor } from '@/lib/advisorHelper';
 
 export function ProfileForm() {
   const [profile, setProfile] = useState<Profile>(DEFAULT_PROFILE);
@@ -14,9 +15,11 @@ export function ProfileForm() {
 
   useEffect(() => {
     const p = storage.get<Profile>(STORAGE_KEYS.PROFILE, DEFAULT_PROFILE);
-    setProfile(p);
+    setProfile({ ...p, advisor: sanitizeAdvisor(p.advisor) });
     if (user?.id) {
-      void loadAndMergeProfile(user.id).then((merged) => setProfile(merged));
+      void loadAndMergeProfile(user.id).then((merged) =>
+        setProfile({ ...merged, advisor: sanitizeAdvisor(merged.advisor) })
+      );
     }
   }, [user]);
 
@@ -211,7 +214,7 @@ export function ProfileForm() {
                 </label>
                 <input
                   type="text"
-                  placeholder="e.g. Assoc. Prof. Dr. Azman"
+                  placeholder={ADVISOR_PLACEHOLDERS.name}
                   value={profile.advisor?.name || ''}
                   onChange={(e) =>
                     setProfile({
@@ -233,7 +236,7 @@ export function ProfileForm() {
                 </label>
                 <input
                   type="email"
-                  placeholder="e.g. azman@unikl.edu.my"
+                  placeholder={ADVISOR_PLACEHOLDERS.email}
                   value={profile.advisor?.email || ''}
                   onChange={(e) =>
                     setProfile({
@@ -255,7 +258,7 @@ export function ProfileForm() {
                 </label>
                 <input
                   type="tel"
-                  placeholder="e.g. +60 12-345 6789"
+                  placeholder={ADVISOR_PLACEHOLDERS.phone}
                   value={profile.advisor?.phone || ''}
                   onChange={(e) =>
                     setProfile({

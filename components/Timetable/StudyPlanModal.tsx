@@ -17,6 +17,7 @@ import {
 import { ClassEntry, Profile, Semester, StudyPlanData, StudyPlanSubject } from '@/lib/types';
 import { DEFAULT_PROFILE, DEFAULT_RESULTS, DEFAULT_TIMETABLE, STORAGE_KEYS, storage } from '@/lib/storage';
 import { readStudyPlanPdf } from '@/lib/pdfReader';
+import { sanitizeAdvisor } from '@/lib/advisorHelper';
 import { buildSemestersFromStudyPlan, enrichTimetableWithStudyPlan } from '@/lib/studyPlanHelper';
 import { supabase } from '@/lib/supabaseClient';
 import {
@@ -198,6 +199,7 @@ export function StudyPlanModal({
       if (syncProfile) {
         const current = storage.get<Profile>(STORAGE_KEYS.PROFILE, DEFAULT_PROFILE);
         const parsedSem = stampedPlan.acadSem ? parseInt(stampedPlan.acadSem, 10) : NaN;
+        const existingAdvisor = sanitizeAdvisor(current.advisor);
         const updatedProfile: Profile = {
           ...current,
           name: stampedPlan.studentName || current.name,
@@ -209,9 +211,9 @@ export function StudyPlanModal({
               ? `Semester ${parsedSem}`
               : current.currentSemester,
           advisor: {
-            name: stampedPlan.academicAdvisor || current.advisor?.name || '',
-            email: current.advisor?.email ?? '',
-            phone: current.advisor?.phone ?? '',
+            name: stampedPlan.academicAdvisor || existingAdvisor.name,
+            email: existingAdvisor.email,
+            phone: existingAdvisor.phone,
           },
           updatedAt: ts,
         };

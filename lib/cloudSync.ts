@@ -34,6 +34,7 @@ import {
   SyncEntityType,
   SyncOperation,
 } from './offlineSync';
+import { hadLegacyAdvisorSample, sanitizeAdvisor } from './advisorHelper';
 
 export interface SyncMeta {
   lastSyncedAt?: string;
@@ -490,7 +491,11 @@ export async function syncProfileUpsert(
   userId?: string | null
 ): Promise<Profile> {
   const ts = nowIso();
-  const stamped: Profile = { ...profile, updatedAt: ts };
+  const stamped: Profile = {
+    ...profile,
+    advisor: sanitizeAdvisor(profile.advisor),
+    updatedAt: ts,
+  };
   storage.set(STORAGE_KEYS.PROFILE, stamped);
   queueOperation('profile', userId || 'local', 'upsert', stamped, ts);
 
@@ -797,7 +802,16 @@ export async function loadAndMergeExams(userId?: string | null): Promise<ExamPap
 }
 
 export async function loadAndMergeProfile(userId?: string | null): Promise<Profile> {
-  const local = storage.get<Profile>(STORAGE_KEYS.PROFILE, DEFAULT_PROFILE);
+  const rawLocal = storage.get<Profile>(STORAGE_KEYS.PROFILE, DEFAULT_PROFILE);
+  const localHadLegacy = hadLegacyAdvisorSample(rawLocal.advisor);
+  const local: Profile = localHadLegacy
+    ? { ...rawLocal, advisor: sanitizeAdvisor(rawLocal.advisor) }
+    : rawLocal;
+
+  if (localHadLegacy) {
+    storage.set(STORAGE_KEYS.PROFILE, local);
+  }
+
   if (!userId || !isOnlineBrowser()) return local;
 
   try {
@@ -809,6 +823,7 @@ export async function loadAndMergeProfile(userId?: string | null): Promise<Profi
       .maybeSingle();
     if (error || !data) return local;
 
+    const remoteHadLegacy = hadLegacyAdvisorSample(data.advisor);
     const remote: Profile & { id: string } = {
       id: userId,
       name: data.name || local.name,
@@ -817,7 +832,7 @@ export async function loadAndMergeProfile(userId?: string | null): Promise<Profi
       program: data.program || local.program,
       currentSemester: data.current_semester || local.currentSemester,
       targetCgpa: data.target_cgpa ? parseFloat(data.target_cgpa) : local.targetCgpa,
-      advisor: data.advisor || local.advisor,
+      advisor: sanitizeAdvisor(data.advisor || local.advisor),
       updatedAt: data.updated_at || data.created_at,
     };
 
@@ -825,8 +840,17 @@ export async function loadAndMergeProfile(userId?: string | null): Promise<Profi
     if (!winner) return local;
     const { id: _id, ...cleanProfile } = winner;
     void _id;
-    storage.set(STORAGE_KEYS.PROFILE, cleanProfile);
-    return cleanProfile;
+    const finalProfile: Profile = {
+      ...cleanProfile,
+      advisor: sanitizeAdvisor(cleanProfile.advisor),
+    };
+    storage.set(STORAGE_KEYS.PROFILE, finalProfile);
+
+    if (remoteHadLegacy) {
+      await syncProfileUpsert(finalProfile, userId);
+    }
+
+    return finalProfile;
   } catch (err) {
     console.warn('Offline/cloud merge fallback for profile:', err);
     return local;
