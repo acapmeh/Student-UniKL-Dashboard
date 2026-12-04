@@ -8,6 +8,7 @@ import {
   isUniKlVleUrl,
   normalizeVleTargetUrl,
   buildVleLaunchPlan,
+  launchIosVleWithFallback,
 } from '../.tmp-test/lib/vleLauncher.js';
 
 test('exports expected UniKL VLE launcher constants', () => {
@@ -16,7 +17,7 @@ test('exports expected UniKL VLE launcher constants', () => {
   assert.equal(VLE_APP_SCHEME, 'moodlemobile');
 });
 
-test('detectInstallPlatform re-exports platform detection for Android, iOS, iPadOS desktop-mode, and Desktop', () => {
+test('detectInstallPlatform from pwaHelper classifies Android, iOS, iPadOS desktop-mode, and Desktop', () => {
   const androidUa =
     'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36';
   const iphoneUa =
@@ -178,4 +179,202 @@ test('buildVleLaunchPlan builds moodlemobile scheme URIs on iOS for VLE links an
       targetBlank: true,
     });
   }
+});
+
+test('buildVleLaunchPlan preserves #section-3 fragment safely across android, ios, and desktop', () => {
+  const fragmentUrl = 'https://vle.unikl.edu.my/course/view.php?id=12#section-3';
+
+  const androidPlan = buildVleLaunchPlan(fragmentUrl, 'android');
+  assert.deepEqual(androidPlan, {
+    mode: 'android-intent',
+    href: 'intent://vle.unikl.edu.my/course/view.php?id=12#Intent;scheme=moodlemobile;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;package=com.openlms.uniklvle;S.browser_fallback_url=https%3A%2F%2Fvle.unikl.edu.my%2Fcourse%2Fview.php%3Fid%3D12%23section-3;end',
+    fallbackUrl: fragmentUrl,
+    targetBlank: false,
+  });
+  assert.equal(androidPlan.href.split('#').length - 1, 1);
+
+  assert.deepEqual(buildVleLaunchPlan(fragmentUrl, 'ios'), {
+    mode: 'ios-scheme',
+    href: `moodlemobile://${fragmentUrl}`,
+    fallbackUrl: fragmentUrl,
+    targetBlank: false,
+  });
+
+  assert.deepEqual(buildVleLaunchPlan(fragmentUrl, 'desktop'), {
+    mode: 'web',
+    href: fragmentUrl,
+    fallbackUrl: fragmentUrl,
+    targetBlank: true,
+  });
+});
+
+test('buildVleLaunchPlan upgrades http:// UniKL VLE URLs to https:// across android, ios, and desktop', () => {
+  const httpUrl = 'http://vle.unikl.edu.my/course/view.php?id=12';
+  const httpsUrl = 'https://vle.unikl.edu.my/course/view.php?id=12';
+
+  const androidPlan = buildVleLaunchPlan(httpUrl, 'android');
+  assert.deepEqual(androidPlan, {
+    mode: 'android-intent',
+    href:
+      'intent://vle.unikl.edu.my/course/view.php?id=12#Intent;scheme=moodlemobile;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;package=com.openlms.uniklvle;S.browser_fallback_url=' +
+      encodeURIComponent(httpsUrl) +
+      ';end',
+    fallbackUrl: httpsUrl,
+    targetBlank: false,
+  });
+
+  assert.deepEqual(buildVleLaunchPlan(httpUrl, 'ios'), {
+    mode: 'ios-scheme',
+    href: `moodlemobile://${httpsUrl}`,
+    fallbackUrl: httpsUrl,
+    targetBlank: false,
+  });
+
+  assert.deepEqual(buildVleLaunchPlan(httpUrl, 'desktop'), {
+    mode: 'web',
+    href: httpsUrl,
+    fallbackUrl: httpsUrl,
+    targetBlank: true,
+  });
+});
+
+function createIosDomMock(initialVisibilityState = 'visible') {
+  const docAdded = [];
+  const docRemoved = [];
+  const winAdded = [];
+  const winRemoved = [];
+  const docListeners = new Map();
+  const winListeners = new Map();
+  const assignCalls = [];
+
+  const register = (store, log) => (type, fn) => {
+    log.push({ type, fn });
+    if (!store.has(type)) {
+      store.set(type, new Set());
+    }
+    store.get(type).add(fn);
+  };
+
+  const unregister = (store, log) => (type, fn) => {
+    log.push({ type, fn });
+    store.get(type)?.delete(fn);
+  };
+
+  const mockDocument = {
+    visibilityState: initialVisibilityState,
+    addEventListener: register(docListeners, docAdded),
+    removeEventListener: unregister(docListeners, docRemoved),
+    dispatch(type) {
+      for (const fn of [...(docListeners.get(type) ?? [])]) {
+        fn();
+      }
+    },
+  };
+
+  const mockWindow = {
+    location: {
+      href: '',
+      assign(url) {
+        assignCalls.push(url);
+      },
+    },
+    addEventListener: register(winListeners, winAdded),
+    removeEventListener: unregister(winListeners, winRemoved),
+    dispatch(type) {
+      for (const fn of [...(winListeners.get(type) ?? [])]) {
+        fn();
+      }
+    },
+  };
+
+  return {
+    mockDocument,
+    mockWindow,
+    assignCalls,
+    docAdded,
+    docRemoved,
+    winAdded,
+    winRemoved,
+    docListeners,
+    winListeners,
+  };
+}
+
+function assertListenersCleanedUp(mock) {
+  assert.deepEqual(
+    [...mock.docAdded].sort((a, b) => a.type.localeCompare(b.type)),
+    [...mock.docRemoved].sort((a, b) => a.type.localeCompare(b.type))
+  );
+  assert.deepEqual(
+    [...mock.winAdded].sort((a, b) => a.type.localeCompare(b.type)),
+    [...mock.winRemoved].sort((a, b) => a.type.localeCompare(b.type))
+  );
+  for (const listeners of mock.docListeners.values()) {
+    assert.equal(listeners.size, 0);
+  }
+  for (const listeners of mock.winListeners.values()) {
+    assert.equal(listeners.size, 0);
+  }
+}
+
+async function withIosDomMock(fn) {
+  const originalWindow = globalThis.window;
+  const originalDocument = globalThis.document;
+  const mock = createIosDomMock('visible');
+  globalThis.window = mock.mockWindow;
+  globalThis.document = mock.mockDocument;
+
+  try {
+    await fn(mock);
+  } finally {
+    globalThis.window = originalWindow;
+    globalThis.document = originalDocument;
+  }
+}
+
+test('launchIosVleWithFallback navigates to fallbackUrl once after delay when page stays visible', async () => {
+  await withIosDomMock(async (mock) => {
+    const appUrl = 'moodlemobile://https://vle.unikl.edu.my/course/view.php?id=12';
+    const fallbackUrl = 'https://vle.unikl.edu.my/course/view.php?id=12';
+    launchIosVleWithFallback(appUrl, fallbackUrl, 20);
+
+    assert.equal(mock.mockWindow.location.href, appUrl);
+    assert.deepEqual(mock.assignCalls, []);
+
+    await new Promise((resolve) => setTimeout(resolve, 60));
+
+    assert.deepEqual(mock.assignCalls, [fallbackUrl]);
+    assertListenersCleanedUp(mock);
+  });
+});
+
+test('launchIosVleWithFallback cancels fallback and cleans up listeners on visibilitychange (hidden)', async () => {
+  await withIosDomMock(async (mock) => {
+    const appUrl = 'moodlemobile://https://vle.unikl.edu.my/course/view.php?id=12';
+    const fallbackUrl = 'https://vle.unikl.edu.my/course/view.php?id=12';
+    launchIosVleWithFallback(appUrl, fallbackUrl, 20);
+
+    mock.mockDocument.visibilityState = 'hidden';
+    mock.mockDocument.dispatch('visibilitychange');
+
+    await new Promise((resolve) => setTimeout(resolve, 60));
+
+    assert.deepEqual(mock.assignCalls, []);
+    assertListenersCleanedUp(mock);
+  });
+});
+
+test('launchIosVleWithFallback cancels fallback and cleans up listeners on pagehide', async () => {
+  await withIosDomMock(async (mock) => {
+    const appUrl = 'moodlemobile://https://vle.unikl.edu.my/course/view.php?id=12';
+    const fallbackUrl = 'https://vle.unikl.edu.my/course/view.php?id=12';
+    launchIosVleWithFallback(appUrl, fallbackUrl, 20);
+
+    mock.mockWindow.dispatch('pagehide');
+
+    await new Promise((resolve) => setTimeout(resolve, 60));
+
+    assert.deepEqual(mock.assignCalls, []);
+    assertListenersCleanedUp(mock);
+  });
 });

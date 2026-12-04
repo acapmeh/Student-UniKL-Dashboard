@@ -35,6 +35,10 @@ function parseHttpUrl(rawUrl?: string | null): URL | null {
   }
 }
 
+function isUniKlVleParsedUrl(parsed: URL): boolean {
+  return parsed.hostname.toLowerCase() === UNIKL_VLE_HOSTNAME;
+}
+
 function normalizeParsedVleUrl(parsed: URL): URL {
   const normalized = new URL(parsed.toString());
   normalized.protocol = 'https:';
@@ -49,7 +53,7 @@ function normalizeParsedVleUrl(parsed: URL): URL {
  */
 export function isUniKlVleUrl(rawUrl?: string | null): boolean {
   const parsed = parseHttpUrl(rawUrl);
-  return parsed !== null && parsed.hostname.toLowerCase() === UNIKL_VLE_HOSTNAME;
+  return parsed !== null && isUniKlVleParsedUrl(parsed);
 }
 
 /**
@@ -58,7 +62,7 @@ export function isUniKlVleUrl(rawUrl?: string | null): boolean {
  */
 export function normalizeVleTargetUrl(rawUrl?: string | null): string {
   const parsed = parseHttpUrl(rawUrl);
-  if (!parsed || parsed.hostname.toLowerCase() !== UNIKL_VLE_HOSTNAME) {
+  if (!parsed || !isUniKlVleParsedUrl(parsed)) {
     return VLE_DEFAULT_WEB_URL;
   }
 
@@ -74,7 +78,7 @@ export function buildVleLaunchPlan(
   platform: InstallPlatform
 ): VleLaunchPlan {
   const parsed = parseHttpUrl(rawUrl);
-  if (!parsed || parsed.hostname.toLowerCase() !== UNIKL_VLE_HOSTNAME) {
+  if (!parsed || !isUniKlVleParsedUrl(parsed)) {
     const safeUrl = parsed ? parsed.toString() : VLE_DEFAULT_WEB_URL;
     return {
       mode: 'web',
@@ -89,7 +93,7 @@ export function buildVleLaunchPlan(
 
   if (platform === 'android') {
     const intentHref =
-      `intent://${normalizedParsed.host}${normalizedParsed.pathname}${normalizedParsed.search}${normalizedParsed.hash}` +
+      `intent://${normalizedParsed.host}${normalizedParsed.pathname}${normalizedParsed.search}` +
       `#Intent;scheme=${VLE_APP_SCHEME};action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;` +
       `package=${VLE_ANDROID_PACKAGE};S.browser_fallback_url=${encodeURIComponent(fallbackUrl)};end`;
 
