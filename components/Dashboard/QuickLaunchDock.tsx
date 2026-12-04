@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { storage, STORAGE_KEYS, DEFAULT_PROFILE } from '@/lib/storage';
 import { Profile } from '@/lib/types';
+import { VleSmartLink } from './VleSmartLink';
 
 export function QuickLaunchDock() {
   const [profile, setProfile] = useState<Profile>(DEFAULT_PROFILE);
@@ -61,13 +62,11 @@ export function QuickLaunchDock() {
 
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
         {/* 1. UniKL VLE Card */}
-        <a
-          href="https://vle.unikl.edu.my/"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="group relative flex flex-col justify-between p-4 rounded-2xl bg-bg/70 hover:bg-card-hover border border-border hover:border-accent/40 shadow-xs hover:shadow-md transition-all hover:-translate-y-0.5 min-w-0"
-        >
-          <div>
+        <div className="group relative flex flex-col justify-between p-4 rounded-2xl bg-bg/70 hover:bg-card-hover border border-border hover:border-accent/40 shadow-xs hover:shadow-md transition-all hover:-translate-y-0.5 min-w-0">
+          <VleSmartLink
+            url="https://vle.unikl.edu.my/"
+            className="block flex-1 focus:outline-none"
+          >
             <div className="flex items-center justify-between">
               <div className="w-10 h-10 rounded-xl bg-blue-100 text-blue-800 dark:bg-[#0047AB]/30 dark:text-[#60a5fa] flex items-center justify-center font-bold">
                 <BookOpen size={20} />
@@ -85,12 +84,26 @@ export function QuickLaunchDock() {
                 Access lecture slides, upload assignments, and complete weekly formative quizzes.
               </p>
             </div>
+          </VleSmartLink>
+          <div className="mt-4 pt-3 border-t border-border/60 flex items-center justify-between gap-2 text-xs">
+            <VleSmartLink
+              url="https://vle.unikl.edu.my/"
+              className="font-semibold text-accent hover:underline flex items-center gap-1"
+            >
+              <span>Launch VLE App</span>
+              <span>→</span>
+            </VleSmartLink>
+            <a
+              href="https://vle.unikl.edu.my/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[11px] font-medium text-muted hover:text-fg transition-colors whitespace-nowrap"
+              title="Open UniKL VLE website directly in browser"
+            >
+              Web fallback ↗
+            </a>
           </div>
-          <div className="mt-4 pt-3 border-t border-border/60 flex items-center justify-between text-xs font-semibold text-accent">
-            <span>Open Moodle Portal</span>
-            <span className="text-xs">→</span>
-          </div>
-        </a>
+        </div>
 
         {/* 2. Microsoft Teams Card (Launches Installed App Directly via msteams://) */}
         <div className="group relative flex flex-col justify-between p-4 rounded-2xl bg-bg/70 hover:bg-card-hover border border-border hover:border-accent/40 shadow-xs hover:shadow-md transition-all hover:-translate-y-0.5 min-w-0">
