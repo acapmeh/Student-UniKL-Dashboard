@@ -1,7 +1,17 @@
 'use client';
 
-import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+import Link from 'next/link';
 import {
+  Bell,
+  Cloud,
   Download,
   PlusSquare,
   RefreshCw,
@@ -11,10 +21,35 @@ import {
   X,
 } from 'lucide-react';
 import {
+  applyServiceWorkerUpdate,
   detectInstallPlatform,
   InstallPlatform,
+  isNewBuildAvailable,
   isStandaloneDisplay,
+  shouldAutoCheckForUpdate,
 } from '@/lib/pwaHelper';
+import {
+  AlertItem,
+  DEFAULT_NOTIFICATION_PREFS,
+  deliverBrowserNotification,
+  evaluateAllAlerts,
+  NotificationPreferences,
+  pruneSentNotificationKeys,
+} from '@/lib/notificationHelper';
+import {
+  DEFAULT_TASKS,
+  DEFAULT_TIMETABLE,
+  storage,
+  STORAGE_KEYS,
+} from '@/lib/storage';
+import { ClassEntry, TaskItem } from '@/lib/types';
+import {
+  flushPendingSync,
+  getPendingSyncCount,
+  getSyncMeta,
+  syncAllEntitiesWithCloud,
+} from '@/lib/cloudSync';
+import { useAuth } from '@/components/Auth/AuthProvider';
 
 interface BeforeInstallPromptEvent extends Event {
   readonly platforms: string[];
@@ -25,6 +60,8 @@ interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;
 }
 
+export type BrowserNotificationPermission = NotificationPermission | 'unsupported';
+
 export interface PwaContextType {
   isOnline: boolean;
   isInstalled: boolean;
@@ -34,11 +71,24 @@ export interface PwaContextType {
   isCheckingUpdate: boolean;
   swReady: boolean;
   updateStatusMessage: string | null;
+  notificationPermission: BrowserNotificationPermission;
+  notificationPrefs: NotificationPreferences;
+  activeAlerts: AlertItem[];
+  pendingSyncCount: number;
+  isSyncing: boolean;
+  lastSyncedAt: string | null;
+  syncError: string | null;
   triggerInstall: () => Promise<void>;
   applyUpdate: () => void;
-  checkForUpdate: () => Promise<void>;
+  checkForUpdate: (options?: { silent?: boolean }) => Promise<void>;
   openIosGuide: () => void;
   closeIosGuide: () => void;
+  requestNotificationPermission: () => Promise<BrowserNotificationPermission>;
+  updateNotificationPrefs: (next: Partial<NotificationPreferences>) => void;
+  dismissAlert: (id: string) => void;
+  dismissAllAlerts: () => void;
+  sendTestNotification: () => Promise<boolean>;
+  syncNow: () => Promise<void>;
 }
 
 const PwaContext = createContext<PwaContextType>({
@@ -50,16 +100,35 @@ const PwaContext = createContext<PwaContextType>({
   isCheckingUpdate: false,
   swReady: false,
   updateStatusMessage: null,
+  notificationPermission: 'default',
+  notificationPrefs: DEFAULT_NOTIFICATION_PREFS,
+  activeAlerts: [],
+  pendingSyncCount: 0,
+  isSyncing: false,
+  lastSyncedAt: null,
+  syncError: null,
   triggerInstall: async () => {},
   applyUpdate: () => {},
   checkForUpdate: async () => {},
   openIosGuide: () => {},
   closeIosGuide: () => {},
+  requestNotificationPermission: async () => 'default',
+  updateNotificationPrefs: () => {},
+  dismissAlert: () => {},
+  dismissAllAlerts: () => {},
+  sendTestNotification: async () => false,
+  syncNow: async () => {},
 });
 
 export const usePwa = () => useContext(PwaContext);
 
+const AUTO_UPDATE_INTERVAL_MS = 10 * 60 * 1000;
+const AUTO_UPDATE_THROTTLE_MS = 60 * 1000;
+const NOTIFICATION_TICK_MS = 30 * 1000;
+
 export function PwaProvider({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth();
+
   const [isOnline, setIsOnline] = useState(true);
   const [isInstalled, setIsInstalled] = useState(false);
   const [platform, setPlatform] = useState<InstallPlatform>('desktop');
@@ -73,8 +142,171 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
   const [updateStatusMessage, setUpdateStatusMessage] = useState<string | null>(null);
   const [installGuideOpen, setInstallGuideOpen] = useState(false);
 
+  const [notificationPermission, setNotificationPermission] =
+    useState<BrowserNotificationPermission>('default');
+  const [notificationPrefs, setNotificationPrefs] =
+    useState<NotificationPreferences>(DEFAULT_NOTIFICATION_PREFS);
+  const [activeAlerts, setActiveAlerts] = useState<AlertItem[]>([]);
+
+  const [pendingSyncCount, setPendingSyncCount] = useState(0);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
+
   const registrationRef = useRef<ServiceWorkerRegistration | null>(null);
   const reloadOnControllerChangeRef = useRef(false);
+  const currentBuildIdRef = useRef<string | null>(null);
+  const lastUpdateCheckRef = useRef<number>(0);
+
+  const refreshSyncState = useCallback(() => {
+    setPendingSyncCount(getPendingSyncCount());
+    const meta = getSyncMeta();
+    setLastSyncedAt(meta.lastSyncedAt ?? null);
+    setSyncError(meta.lastError ?? null);
+  }, []);
+
+  const syncNow = useCallback(async () => {
+    if (!user?.id || typeof navigator === 'undefined' || !navigator.onLine) {
+      refreshSyncState();
+      return;
+    }
+
+    setIsSyncing(true);
+    try {
+      const pendingBefore = getPendingSyncCount();
+      if (pendingBefore > 0) {
+        await flushPendingSync(user.id);
+      } else {
+        await syncAllEntitiesWithCloud(user.id);
+      }
+    } finally {
+      setIsSyncing(false);
+      refreshSyncState();
+    }
+  }, [user?.id, refreshSyncState]);
+
+  const checkForUpdate = useCallback(
+    async (options?: { silent?: boolean }) => {
+      const silent = Boolean(options?.silent);
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        if (!silent) {
+          setUpdateStatusMessage('Offline — reconnect to check for updates.');
+        }
+        return;
+      }
+
+      lastUpdateCheckRef.current = Date.now();
+      if (!silent) {
+        setIsCheckingUpdate(true);
+        setUpdateStatusMessage(null);
+      }
+
+      try {
+        let detectedNew = false;
+
+        if ('serviceWorker' in navigator) {
+          const reg =
+            registrationRef.current ||
+            (await navigator.serviceWorker.getRegistration('/'));
+          if (reg) {
+            registrationRef.current = reg;
+            await reg.update();
+
+            if (reg.waiting && navigator.serviceWorker.controller) {
+              setWaitingWorker(reg.waiting);
+              setUpdateAvailable(true);
+              setDismissedUpdateBanner(false);
+              detectedNew = true;
+            }
+          }
+        }
+
+        // Also check /version.json (bypassing HTTP & SW caches) so static-export deploys trigger immediately
+        try {
+          const res = await fetch(`/version.json?t=${Date.now()}`, {
+            cache: 'no-store',
+          });
+          if (res.ok) {
+            const payload = (await res.json()) as { buildId?: string };
+            if (!currentBuildIdRef.current && payload.buildId) {
+              currentBuildIdRef.current = payload.buildId;
+            } else if (isNewBuildAvailable(currentBuildIdRef.current, payload.buildId)) {
+              detectedNew = true;
+              setUpdateAvailable(true);
+              setDismissedUpdateBanner(false);
+            }
+          }
+        } catch {
+          // Ignore version.json check failure in local dev / offline
+        }
+
+        if (!silent) {
+          setUpdateStatusMessage(
+            detectedNew
+              ? 'New version ready — tap Refresh to update.'
+              : 'Dashboard is up to date.'
+          );
+        }
+      } catch {
+        if (!silent) {
+          setUpdateStatusMessage('Unable to check for updates right now.');
+        }
+      } finally {
+        if (!silent) {
+          setIsCheckingUpdate(false);
+        }
+      }
+    },
+    []
+  );
+
+  const runNotificationEvaluation = useCallback(async () => {
+    if (typeof window === 'undefined') return;
+
+    const prefs = storage.get<NotificationPreferences>(
+      STORAGE_KEYS.NOTIFICATION_PREFS,
+      DEFAULT_NOTIFICATION_PREFS
+    );
+    setNotificationPrefs(prefs);
+
+    const classes = storage.get<ClassEntry[]>(
+      STORAGE_KEYS.TIMETABLE,
+      DEFAULT_TIMETABLE
+    );
+    const tasks = storage.get<TaskItem[]>(STORAGE_KEYS.TASKS, DEFAULT_TASKS);
+    const now = new Date();
+    const nowMs = now.getTime();
+
+    const sentRecord = pruneSentNotificationKeys(
+      storage.get<Record<string, number>>(STORAGE_KEYS.NOTIFICATION_SENT, {}),
+      nowMs
+    );
+    const sentSet = new Set(Object.keys(sentRecord));
+
+    const dueAlerts = evaluateAllAlerts(classes, tasks, now, sentSet, prefs);
+    if (dueAlerts.length === 0) return;
+
+    const updatedSent = { ...sentRecord };
+    for (const alert of dueAlerts) {
+      updatedSent[alert.dedupeKey] = nowMs;
+    }
+    storage.set(STORAGE_KEYS.NOTIFICATION_SENT, updatedSent);
+
+    setActiveAlerts((prev) => {
+      const existingIds = new Set(prev.map((a) => a.id));
+      const fresh = dueAlerts.filter((a) => !existingIds.has(a.id));
+      return [...fresh, ...prev].slice(0, 6);
+    });
+
+    const notifApi = typeof Notification !== 'undefined' ? Notification : null;
+    for (const alert of dueAlerts) {
+      try {
+        await deliverBrowserNotification(alert, registrationRef.current, notifApi);
+      } catch {
+        // Ignore browser notification errors cleanly; in-app alert remains visible
+      }
+    }
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -83,6 +315,28 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
     setPlatform(
       detectInstallPlatform(navigator.userAgent, navigator.maxTouchPoints || 0)
     );
+    setNotificationPrefs(
+      storage.get<NotificationPreferences>(
+        STORAGE_KEYS.NOTIFICATION_PREFS,
+        DEFAULT_NOTIFICATION_PREFS
+      )
+    );
+    if (typeof Notification !== 'undefined') {
+      setNotificationPermission(Notification.permission);
+    } else {
+      setNotificationPermission('unsupported');
+    }
+    refreshSyncState();
+
+    // Capture baseline build ID for deployment auto-update detection
+    fetch(`/version.json?t=${Date.now()}`, { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { buildId?: string } | null) => {
+        if (data?.buildId) {
+          currentBuildIdRef.current = data.buildId;
+        }
+      })
+      .catch(() => {});
 
     const standaloneQuery = window.matchMedia('(display-mode: standalone)');
     const navWithStandalone = navigator as Navigator & { standalone?: boolean };
@@ -93,8 +347,42 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
     };
     syncStandaloneState();
 
-    const handleOnline = () => setIsOnline(true);
-    const handleOffline = () => setIsOnline(false);
+    const handleOnline = () => {
+      setIsOnline(true);
+      void syncNow();
+      if (
+        shouldAutoCheckForUpdate(
+          lastUpdateCheckRef.current,
+          Date.now(),
+          true,
+          AUTO_UPDATE_THROTTLE_MS
+        )
+      ) {
+        void checkForUpdate({ silent: true });
+      }
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+      refreshSyncState();
+    };
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'hidden') return;
+      if (
+        shouldAutoCheckForUpdate(
+          lastUpdateCheckRef.current,
+          Date.now(),
+          navigator.onLine,
+          AUTO_UPDATE_THROTTLE_MS
+        )
+      ) {
+        void checkForUpdate({ silent: true });
+      }
+      void runNotificationEvaluation();
+      if (navigator.onLine && getPendingSyncCount() > 0) {
+        void syncNow();
+      }
+    };
 
     const handleBeforeInstallPrompt = (event: Event) => {
       event.preventDefault();
@@ -107,10 +395,19 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
       setInstallGuideOpen(false);
     };
 
+    const handleStorageUpdate = () => {
+      refreshSyncState();
+      void runNotificationEvaluation();
+    };
+
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
     window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
     window.addEventListener('appinstalled', handleAppInstalled);
+    window.addEventListener('dashboard_storage_update', handleStorageUpdate);
+    window.addEventListener('unikl_sync_state_change', refreshSyncState);
     standaloneQuery.addEventListener('change', syncStandaloneState);
 
     let cleanupSwListener: (() => void) | undefined;
@@ -135,7 +432,7 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
         .catch(() => {});
 
       navigator.serviceWorker
-        .register('/sw.js', { scope: '/' })
+        .register('/sw.js', { scope: '/', updateViaCache: 'none' })
         .then((reg) => {
           registrationRef.current = reg;
 
@@ -164,19 +461,48 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
           cleanupSwListener = () => {
             reg.removeEventListener('updatefound', handleUpdateFound);
           };
+
+          if (navigator.onLine) {
+            void checkForUpdate({ silent: true });
+          }
         })
         .catch((err) => {
           console.warn('Service Worker registration failed:', err);
         });
 
+      const updateIntervalId = window.setInterval(() => {
+        if (
+          shouldAutoCheckForUpdate(
+            lastUpdateCheckRef.current,
+            Date.now(),
+            navigator.onLine,
+            AUTO_UPDATE_THROTTLE_MS
+          )
+        ) {
+          void checkForUpdate({ silent: true });
+        }
+      }, AUTO_UPDATE_INTERVAL_MS);
+
+      const notifIntervalId = window.setInterval(() => {
+        void runNotificationEvaluation();
+      }, NOTIFICATION_TICK_MS);
+
+      void runNotificationEvaluation();
+
       return () => {
+        window.clearInterval(updateIntervalId);
+        window.clearInterval(notifIntervalId);
         window.removeEventListener('online', handleOnline);
         window.removeEventListener('offline', handleOffline);
+        window.removeEventListener('focus', handleVisibilityOrFocus);
+        document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
         window.removeEventListener(
           'beforeinstallprompt',
           handleBeforeInstallPrompt
         );
         window.removeEventListener('appinstalled', handleAppInstalled);
+        window.removeEventListener('dashboard_storage_update', handleStorageUpdate);
+        window.removeEventListener('unikl_sync_state_change', refreshSyncState);
         standaloneQuery.removeEventListener('change', syncStandaloneState);
         navigator.serviceWorker.removeEventListener(
           'controllerchange',
@@ -186,14 +512,30 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
       };
     }
 
+    const notifIntervalId = window.setInterval(() => {
+      void runNotificationEvaluation();
+    }, NOTIFICATION_TICK_MS);
+    void runNotificationEvaluation();
+
     return () => {
+      window.clearInterval(notifIntervalId);
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
       window.removeEventListener('appinstalled', handleAppInstalled);
+      window.removeEventListener('dashboard_storage_update', handleStorageUpdate);
+      window.removeEventListener('unikl_sync_state_change', refreshSyncState);
       standaloneQuery.removeEventListener('change', syncStandaloneState);
     };
-  }, []);
+  }, [checkForUpdate, refreshSyncState, runNotificationEvaluation, syncNow]);
+
+  useEffect(() => {
+    if (user?.id && isOnline && pendingSyncCount > 0) {
+      void syncNow();
+    }
+  }, [user?.id, isOnline, pendingSyncCount, syncNow]);
 
   useEffect(() => {
     if (!installGuideOpen) return;
@@ -220,49 +562,71 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
   };
 
   const applyUpdate = () => {
-    const worker = waitingWorker || registrationRef.current?.waiting || null;
-    if (!worker) return;
-    reloadOnControllerChangeRef.current = true;
-    worker.postMessage({ type: 'SKIP_WAITING' });
+    const reg = registrationRef.current;
+    const applied = applyServiceWorkerUpdate(
+      waitingWorker ? { waiting: waitingWorker } : reg
+    );
+    if (applied) {
+      reloadOnControllerChangeRef.current = true;
+      return;
+    }
+    window.location.reload();
   };
 
-  const checkForUpdate = async () => {
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      setUpdateStatusMessage('Offline — reconnect to check for updates.');
-      return;
+  const requestNotificationPermission = async (): Promise<BrowserNotificationPermission> => {
+    if (typeof Notification === 'undefined') {
+      setNotificationPermission('unsupported');
+      return 'unsupported';
     }
-
-    if (!('serviceWorker' in navigator)) {
-      setUpdateStatusMessage('Service Worker is not supported in this browser.');
-      return;
+    const result = await Notification.requestPermission();
+    setNotificationPermission(result);
+    if (result === 'granted') {
+      void runNotificationEvaluation();
     }
+    return result;
+  };
 
-    setIsCheckingUpdate(true);
-    setUpdateStatusMessage(null);
+  const updateNotificationPrefs = (next: Partial<NotificationPreferences>) => {
+    const merged: NotificationPreferences = {
+      ...notificationPrefs,
+      ...next,
+    };
+    setNotificationPrefs(merged);
+    storage.set(STORAGE_KEYS.NOTIFICATION_PREFS, merged);
+    void runNotificationEvaluation();
+  };
+
+  const dismissAlert = (id: string) => {
+    setActiveAlerts((prev) => prev.filter((a) => a.id !== id));
+  };
+
+  const dismissAllAlerts = () => {
+    setActiveAlerts([]);
+  };
+
+  const sendTestNotification = async (): Promise<boolean> => {
+    const testAlert: AlertItem = {
+      id: `test-${Date.now()}`,
+      dedupeKey: `test:${Date.now()}`,
+      kind: 'class_30m',
+      category: 'class',
+      title: 'UniKL Hub Notifications Active',
+      body: 'You will receive alerts 30m & 10m before classes and 3d / 1d / today before deadlines.',
+      route: '/timetable/',
+      priority: 'info',
+      timestamp: Date.now(),
+    };
+
+    setActiveAlerts((prev) => [testAlert, ...prev].slice(0, 6));
+    const notifApi = typeof Notification !== 'undefined' ? Notification : null;
     try {
-      const reg =
-        registrationRef.current ||
-        (await navigator.serviceWorker.getRegistration('/'));
-      if (!reg) {
-        setUpdateStatusMessage('Offline cache is still initializing.');
-        return;
-      }
-
-      registrationRef.current = reg;
-      await reg.update();
-
-      if (reg.waiting && navigator.serviceWorker.controller) {
-        setWaitingWorker(reg.waiting);
-        setUpdateAvailable(true);
-        setDismissedUpdateBanner(false);
-        setUpdateStatusMessage('New version ready — tap Refresh to update.');
-      } else {
-        setUpdateStatusMessage('Dashboard is up to date.');
-      }
+      return await deliverBrowserNotification(
+        testAlert,
+        registrationRef.current,
+        notifApi
+      );
     } catch {
-      setUpdateStatusMessage('Unable to check for updates right now.');
-    } finally {
-      setIsCheckingUpdate(false);
+      return false;
     }
   };
 
@@ -280,25 +644,115 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
         isCheckingUpdate,
         swReady,
         updateStatusMessage,
+        notificationPermission,
+        notificationPrefs,
+        activeAlerts,
+        pendingSyncCount,
+        isSyncing,
+        lastSyncedAt,
+        syncError,
         triggerInstall,
         applyUpdate,
         checkForUpdate,
         openIosGuide,
         closeIosGuide,
+        requestNotificationPermission,
+        updateNotificationPrefs,
+        dismissAlert,
+        dismissAllAlerts,
+        sendTestNotification,
+        syncNow,
       }}
     >
       {children}
 
-      {/* Offline Indicator Pill */}
-      {!isOnline && (
+      {/* Offline & Pending Sync Indicator Pill */}
+      {(!isOnline || isSyncing || pendingSyncCount > 0) && (
         <div
           role="status"
           aria-live="polite"
           className="fixed bottom-4 left-4 lg:left-[19.5rem] z-40 max-w-[calc(100vw-2rem)] flex items-center gap-2 px-3.5 py-2 rounded-full bg-card/95 backdrop-blur-md border border-amber-500/45 text-fg shadow-lg text-xs font-bold"
         >
-          <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse shrink-0" />
-          <WifiOff size={14} className="text-amber-500 shrink-0" />
-          <span className="truncate">Offline Mode • Using saved local data</span>
+          {!isOnline ? (
+            <>
+              <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse shrink-0" />
+              <WifiOff size={14} className="text-amber-500 shrink-0" />
+              <span className="truncate">
+                {pendingSyncCount > 0
+                  ? `Offline Mode • ${pendingSyncCount} edit${pendingSyncCount > 1 ? 's' : ''} queued`
+                  : 'Offline Mode • Using saved local data'}
+              </span>
+            </>
+          ) : isSyncing ? (
+            <>
+              <RefreshCw size={14} className="text-accent animate-spin shrink-0" />
+              <span className="truncate">Syncing offline changes...</span>
+            </>
+          ) : (
+            <>
+              <Cloud size={14} className="text-amber-500 shrink-0" />
+              <span className="truncate">
+                {pendingSyncCount} offline change{pendingSyncCount > 1 ? 's' : ''} pending
+              </span>
+              <button
+                type="button"
+                onClick={() => void syncNow()}
+                className="px-2 py-0.5 rounded-full bg-accent text-accent-fg text-[11px] font-black cursor-pointer"
+              >
+                Sync
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* In-App Class & Assignment Alert Stack */}
+      {activeAlerts.length > 0 && (
+        <div
+          aria-live="polite"
+          className="fixed top-20 lg:top-4 right-4 z-50 w-[calc(100vw-2rem)] sm:w-96 space-y-2 pointer-events-none"
+        >
+          {activeAlerts.slice(0, 3).map((alert) => (
+            <div
+              key={alert.id}
+              role="alert"
+              className={`pointer-events-auto p-3.5 rounded-2xl bg-card/95 backdrop-blur-md border shadow-2xl flex items-start justify-between gap-3 ${
+                alert.priority === 'urgent'
+                  ? 'border-amber-500/60'
+                  : 'border-accent/45'
+              }`}
+            >
+              <div className="flex items-start gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-accent/20 text-accent flex items-center justify-center shrink-0 mt-0.5">
+                  <Bell size={16} />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-black text-fg leading-snug break-words">
+                    {alert.title}
+                  </p>
+                  <p className="text-[11px] text-muted mt-0.5 leading-snug break-words">
+                    {alert.body}
+                  </p>
+                  <Link
+                    href={alert.route}
+                    onClick={() => dismissAlert(alert.id)}
+                    className="inline-block mt-1.5 text-[11px] font-bold text-accent hover:underline"
+                  >
+                    {alert.category === 'class' ? 'Open Timetable →' : 'View Tasks →'}
+                  </Link>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => dismissAlert(alert.id)}
+                aria-label="Dismiss alert"
+                className="p-1 rounded-xl text-muted hover:text-fg hover:bg-card-hover transition-colors cursor-pointer shrink-0"
+              >
+                <X size={15} />
+              </button>
+            </div>
+          ))}
         </div>
       )}
 

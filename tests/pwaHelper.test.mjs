@@ -5,6 +5,9 @@ import {
   isStandaloneDisplay,
   normalizeNavigationRoute,
   classifySwCacheStrategy,
+  shouldAutoCheckForUpdate,
+  isNewBuildAvailable,
+  applyServiceWorkerUpdate,
 } from '../.tmp-test/lib/pwaHelper.js';
 
 const APP_ORIGIN = 'https://student-unikl-dashboard.netlify.app';
@@ -99,4 +102,39 @@ test('classifySwCacheStrategy routes navigations, immutable Next chunks, and loc
     classifySwCacheStrategy(`${APP_ORIGIN}/pdf.worker.min.js`, 'GET', 'cors', APP_ORIGIN),
     'stale-while-revalidate'
   );
+  assert.equal(
+    classifySwCacheStrategy(`${APP_ORIGIN}/version.json`, 'GET', 'cors', APP_ORIGIN),
+    'bypass'
+  );
+});
+
+test('shouldAutoCheckForUpdate throttles checks and skips when offline', () => {
+  assert.equal(shouldAutoCheckForUpdate(0, 120_000, true, 60_000), true);
+  assert.equal(shouldAutoCheckForUpdate(100_000, 130_000, true, 60_000), false);
+  assert.equal(shouldAutoCheckForUpdate(100_000, 160_000, true, 60_000), true);
+  assert.equal(shouldAutoCheckForUpdate(0, 200_000, false, 60_000), false);
+});
+
+test('isNewBuildAvailable detects differing non-empty build IDs and ignores matching or empty IDs', () => {
+  assert.equal(isNewBuildAvailable('build-1', 'build-2'), true);
+  assert.equal(isNewBuildAvailable('build-1', 'build-1'), false);
+  assert.equal(isNewBuildAvailable('', 'build-2'), false);
+  assert.equal(isNewBuildAvailable('build-1', ''), false);
+  assert.equal(isNewBuildAvailable(null, 'build-2'), false);
+});
+
+test('applyServiceWorkerUpdate posts SKIP_WAITING when a waiting worker exists', () => {
+  const posted = [];
+  const applied = applyServiceWorkerUpdate({
+    waiting: {
+      postMessage(msg) {
+        posted.push(msg);
+      },
+    },
+  });
+  assert.equal(applied, true);
+  assert.deepEqual(posted, [{ type: 'SKIP_WAITING' }]);
+
+  assert.equal(applyServiceWorkerUpdate({ waiting: null }), false);
+  assert.equal(applyServiceWorkerUpdate(null), false);
 });

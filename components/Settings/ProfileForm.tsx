@@ -4,8 +4,8 @@ import React, { useEffect, useState } from 'react';
 import { User, Save, Check, Download, Upload, ShieldCheck } from 'lucide-react';
 import { DEFAULT_PROFILE, storage, STORAGE_KEYS } from '@/lib/storage';
 import { Profile } from '@/lib/types';
-import { supabase } from '@/lib/supabaseClient';
 import { useAuth } from '@/components/Auth/AuthProvider';
+import { loadAndMergeProfile, syncProfileUpsert } from '@/lib/cloudSync';
 
 export function ProfileForm() {
   const [profile, setProfile] = useState<Profile>(DEFAULT_PROFILE);
@@ -15,29 +15,16 @@ export function ProfileForm() {
   useEffect(() => {
     const p = storage.get<Profile>(STORAGE_KEYS.PROFILE, DEFAULT_PROFILE);
     setProfile(p);
-  }, []);
+    if (user?.id) {
+      void loadAndMergeProfile(user.id).then((merged) => setProfile(merged));
+    }
+  }, [user]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    storage.set(STORAGE_KEYS.PROFILE, profile);
+    const stamped = await syncProfileUpsert(profile, user?.id);
+    setProfile(stamped);
     setSavedSuccess(true);
-
-    if (user) {
-      try {
-        await supabase.from('profiles').upsert({
-          id: user.id,
-          name: profile.name,
-          student_id: profile.studentId,
-          campus: profile.campus,
-          program: profile.program,
-          current_semester: profile.currentSemester,
-          target_cgpa: profile.targetCgpa,
-        });
-      } catch (err) {
-        console.error('Failed to sync profile to Supabase:', err);
-      }
-    }
-
     setTimeout(() => setSavedSuccess(false), 2500);
   };
 

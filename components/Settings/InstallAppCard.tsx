@@ -2,7 +2,10 @@
 
 import React from 'react';
 import {
+  Bell,
+  BellRing,
   CheckCircle2,
+  Cloud,
   Download,
   HardDriveDownload,
   PlusSquare,
@@ -24,9 +27,18 @@ export function InstallAppCard() {
     isCheckingUpdate,
     swReady,
     updateStatusMessage,
+    notificationPermission,
+    notificationPrefs,
+    pendingSyncCount,
+    isSyncing,
+    lastSyncedAt,
     triggerInstall,
     applyUpdate,
     checkForUpdate,
+    requestNotificationPermission,
+    updateNotificationPrefs,
+    sendTestNotification,
+    syncNow,
   } = usePwa();
 
   return (
@@ -139,6 +151,114 @@ export function InstallAppCard() {
       {updateStatusMessage && (
         <p className="text-xs font-semibold text-accent">{updateStatusMessage}</p>
       )}
+
+      {/* Class & Assignment Notifications Controls */}
+      <div className="p-4 rounded-2xl bg-bg border border-border space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Bell size={16} className="text-accent shrink-0" />
+            <div>
+              <p className="text-xs sm:text-sm font-bold text-fg">
+                Class &amp; Deadline Notifications
+              </p>
+              <p className="text-[11px] text-muted">
+                Alerts 30m &amp; 10m before classes and at 3 days, 1 day, and due today for pending tasks
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {notificationPermission === 'default' && (
+              <button
+                type="button"
+                onClick={() => void requestNotificationPermission()}
+                className="px-3 py-1.5 rounded-xl bg-accent text-accent-fg text-xs font-black flex items-center gap-1.5 cursor-pointer"
+              >
+                <BellRing size={13} />
+                Enable Browser Alerts
+              </button>
+            )}
+            {notificationPermission === 'granted' && (
+              <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-700 dark:text-emerald-300">
+                Browser Alerts Enabled
+              </span>
+            )}
+            {notificationPermission === 'denied' && (
+              <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-800 dark:text-amber-300">
+                Browser Blocked (In-App Active)
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => void sendTestNotification()}
+              className="px-3 py-1.5 rounded-xl bg-card hover:bg-card-hover border border-border text-fg text-xs font-bold cursor-pointer"
+            >
+              Send Test Alert
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-4 pt-1 text-xs">
+          <label className="inline-flex items-center gap-2 cursor-pointer text-fg font-semibold">
+            <input
+              type="checkbox"
+              checked={notificationPrefs.enabled && notificationPrefs.classReminders}
+              onChange={(e) =>
+                updateNotificationPrefs({
+                  enabled: true,
+                  classReminders: e.target.checked,
+                })
+              }
+              className="accent-[var(--color-accent)] rounded"
+            />
+            <span>Class reminders (30m &amp; 10m before)</span>
+          </label>
+
+          <label className="inline-flex items-center gap-2 cursor-pointer text-fg font-semibold">
+            <input
+              type="checkbox"
+              checked={notificationPrefs.enabled && notificationPrefs.taskReminders}
+              onChange={(e) =>
+                updateNotificationPrefs({
+                  enabled: true,
+                  taskReminders: e.target.checked,
+                })
+              }
+              className="accent-[var(--color-accent)] rounded"
+            />
+            <span>Assignment deadlines (3d, 1d, today)</span>
+          </label>
+        </div>
+      </div>
+
+      {/* Offline Edit Sync Status */}
+      <div className="p-4 rounded-2xl bg-bg border border-border flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <Cloud size={16} className="text-accent shrink-0" />
+          <div>
+            <p className="text-xs sm:text-sm font-bold text-fg">
+              Offline Sync &amp; Cloud Reconciliation
+            </p>
+            <p className="text-[11px] text-muted">
+              {pendingSyncCount > 0
+                ? `${pendingSyncCount} offline change${pendingSyncCount > 1 ? 's' : ''} queued for sync`
+                : lastSyncedAt
+                ? `All changes synced • Last sync ${new Date(lastSyncedAt).toLocaleTimeString()}`
+                : 'Offline edits auto-sync with Supabase when reconnected'}
+            </p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => void syncNow()}
+          disabled={!isOnline || isSyncing}
+          className="px-3.5 py-1.5 rounded-xl bg-card hover:bg-card-hover border border-border text-fg text-xs font-bold flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+        >
+          <RefreshCw size={13} className={isSyncing ? 'animate-spin' : ''} />
+          {isSyncing ? 'Syncing...' : 'Sync Now'}
+        </button>
+      </div>
 
       {/* 2-step iOS or fallback install hint when native prompt isn't available */}
       {!isInstalled && !canPromptInstall && (

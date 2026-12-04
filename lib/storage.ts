@@ -11,6 +11,10 @@ export const STORAGE_KEYS = {
   TASKS: `${PREFIX}tasks`,
   EXAMS: `${PREFIX}exams`,
   STUDY_PLAN: `${PREFIX}study_plan`,
+  SYNC_QUEUE: `${PREFIX}sync_queue`,
+  SYNC_META: `${PREFIX}sync_meta`,
+  NOTIFICATION_PREFS: `${PREFIX}notification_prefs`,
+  NOTIFICATION_SENT: `${PREFIX}notification_sent`,
 };
 
 // Seed default profile data

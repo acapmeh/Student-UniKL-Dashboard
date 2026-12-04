@@ -18,9 +18,16 @@ import { TaskItem, TaskType } from '@/lib/types';
 import { formatDateDMY, formatTime12h } from '@/lib/timeUtils';
 import { UrgencyBadgePill } from '@/components/Tasks/UrgencyBadgePill';
 import { VleSmartLink } from '@/components/Dashboard/VleSmartLink';
+import { useAuth } from '@/components/Auth/AuthProvider';
+import {
+  loadAndMergeTasks,
+  syncRecordDelete,
+  syncRecordUpsert,
+} from '@/lib/cloudSync';
 
 export default function TasksPage() {
   const [tasks, setTasks] = useState<TaskItem[]>([]);
+  const { user } = useAuth();
   const [activeTab, setActiveTab] = useState<'all' | 'pending' | 'due-this-week' | 'submitted'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -46,10 +53,11 @@ export default function TasksPage() {
 
   useEffect(() => {
     loadTasks();
+    void loadAndMergeTasks(user?.id).then((merged) => setTasks(merged));
     const handleUpdate = () => loadTasks();
     window.addEventListener('dashboard_storage_update', handleUpdate);
     return () => window.removeEventListener('dashboard_storage_update', handleUpdate);
-  }, []);
+  }, [user]);
 
   const saveTasks = (newTasks: TaskItem[]) => {
     setTasks(newTasks);
@@ -57,22 +65,30 @@ export default function TasksPage() {
   };
 
   const toggleStatus = (id: string) => {
+    let changedTask: TaskItem | null = null;
+    const ts = new Date().toISOString();
     const updated = tasks.map((t) => {
       if (t.id === id) {
-        return {
+        changedTask = {
           ...t,
           status: (t.status === 'Submitted' ? 'Pending' : 'Submitted') as 'Pending' | 'Submitted',
+          updatedAt: ts,
         };
+        return changedTask;
       }
       return t;
     });
     saveTasks(updated);
+    if (changedTask) {
+      void syncRecordUpsert('tasks', changedTask, user?.id);
+    }
   };
 
   const handleDelete = (id: string) => {
     if (confirm('Are you sure you want to delete this assignment task?')) {
       const updated = tasks.filter((t) => t.id !== id);
       saveTasks(updated);
+      void syncRecordDelete('tasks', id, user?.id);
     }
   };
 
@@ -103,10 +119,12 @@ export default function TasksPage() {
     e.preventDefault();
     if (!formData.title?.trim() || !formData.courseCode?.trim()) return;
 
+    const ts = new Date().toISOString();
     if (editingTaskId) {
+      let updatedTask: TaskItem | null = null;
       const updated = tasks.map((t) => {
         if (t.id === editingTaskId) {
-          return {
+          updatedTask = {
             ...t,
             title: formData.title!.trim(),
             courseCode: formData.courseCode!.trim(),
@@ -118,11 +136,16 @@ export default function TasksPage() {
             status: formData.status || 'Pending',
             submissionLink: formData.submissionLink || 'https://vle.unikl.edu.my/',
             notes: formData.notes || '',
+            updatedAt: ts,
           };
+          return updatedTask;
         }
         return t;
       });
       saveTasks(updated);
+      if (updatedTask) {
+        void syncRecordUpsert('tasks', updatedTask, user?.id);
+      }
     } else {
       const newTask: TaskItem = {
         id: `task-${Date.now()}`,
@@ -136,8 +159,10 @@ export default function TasksPage() {
         status: 'Pending',
         submissionLink: formData.submissionLink || 'https://vle.unikl.edu.my/',
         notes: formData.notes || '',
+        updatedAt: ts,
       };
       saveTasks([newTask, ...tasks]);
+      void syncRecordUpsert('tasks', newTask, user?.id);
     }
 
     setIsModalOpen(false);

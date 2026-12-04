@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabaseClient';
 import { User, Session } from '@supabase/supabase-js';
 import { Profile } from '@/lib/types';
 import { DEFAULT_PROFILE, storage, STORAGE_KEYS } from '@/lib/storage';
+import { syncAllEntitiesWithCloud } from '@/lib/cloudSync';
 
 interface AuthContextType {
   user: User | null;
@@ -79,6 +80,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (session?.user) {
           setProfile(storage.get<Profile>(STORAGE_KEYS.PROFILE, DEFAULT_PROFILE));
           fetchProfile(session.user.id, session.user.user_metadata);
+          void syncAllEntitiesWithCloud(session.user.id);
         }
         setLoading(false);
       })

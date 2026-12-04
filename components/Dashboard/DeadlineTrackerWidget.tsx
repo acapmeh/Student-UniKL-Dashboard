@@ -13,9 +13,12 @@ import {
 import { storage, STORAGE_KEYS, DEFAULT_TASKS } from '@/lib/storage';
 import { TaskItem, TaskType } from '@/lib/types';
 import { UrgencyBadgePill } from '@/components/Tasks/UrgencyBadgePill';
+import { useAuth } from '@/components/Auth/AuthProvider';
+import { loadAndMergeTasks, syncRecordUpsert } from '@/lib/cloudSync';
 
 export function DeadlineTrackerWidget() {
   const [tasks, setTasks] = useState<TaskItem[]>([]);
+  const { user } = useAuth();
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [newTask, setNewTask] = useState<Partial<TaskItem>>({
     title: '',
@@ -35,24 +38,32 @@ export function DeadlineTrackerWidget() {
 
   useEffect(() => {
     loadTasks();
+    void loadAndMergeTasks(user?.id).then((merged) => setTasks(merged));
     const handleUpdate = () => loadTasks();
     window.addEventListener('dashboard_storage_update', handleUpdate);
     return () => window.removeEventListener('dashboard_storage_update', handleUpdate);
-  }, []);
+  }, [user]);
 
   const toggleTaskStatus = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
+    let changedTask: TaskItem | null = null;
+    const ts = new Date().toISOString();
     const updated = tasks.map((t) => {
       if (t.id === id) {
-        return {
+        changedTask = {
           ...t,
           status: (t.status === 'Submitted' ? 'Pending' : 'Submitted') as 'Pending' | 'Submitted',
+          updatedAt: ts,
         };
+        return changedTask;
       }
       return t;
     });
     setTasks(updated);
     storage.set(STORAGE_KEYS.TASKS, updated);
+    if (changedTask) {
+      void syncRecordUpsert('tasks', changedTask, user?.id);
+    }
   };
 
   const handleAddTask = (e: React.FormEvent) => {
@@ -71,11 +82,13 @@ export function DeadlineTrackerWidget() {
       status: 'Pending',
       submissionLink: newTask.submissionLink || 'https://vle.unikl.edu.my/',
       notes: newTask.notes || '',
+      updatedAt: new Date().toISOString(),
     };
 
     const updated = [taskToAdd, ...tasks];
     setTasks(updated);
     storage.set(STORAGE_KEYS.TASKS, updated);
+    void syncRecordUpsert('tasks', taskToAdd, user?.id);
     setIsAddOpen(false);
     setNewTask({
       title: '',

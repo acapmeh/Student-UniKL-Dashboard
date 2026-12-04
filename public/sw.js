@@ -60,7 +60,7 @@ function classifySwCacheStrategy(urlString, method, mode, appOrigin) {
     return 'bypass';
   }
 
-  if (parsedUrl.pathname === '/sw.js') {
+  if (parsedUrl.pathname === '/sw.js' || parsedUrl.pathname === '/version.json') {
     return 'bypass';
   }
 
@@ -231,6 +231,35 @@ self.addEventListener('fetch', (event) => {
         status: 504,
         statusText: 'Gateway Timeout',
       });
+    })()
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl =
+    (event.notification && event.notification.data && event.notification.data.url) || '/';
+
+  event.waitUntil(
+    (async () => {
+      const windowClients = await self.clients.matchAll({
+        type: 'window',
+        includeUncontrolled: true,
+      });
+
+      for (const client of windowClients) {
+        if ('focus' in client) {
+          await client.focus();
+          if ('navigate' in client && targetUrl) {
+            await client.navigate(targetUrl);
+          }
+          return;
+        }
+      }
+
+      if (self.clients.openWindow) {
+        await self.clients.openWindow(targetUrl);
+      }
     })()
   );
 });

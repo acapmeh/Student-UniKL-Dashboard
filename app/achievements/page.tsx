@@ -14,8 +14,13 @@ import { AchievementTimeline } from '@/components/Achievements/AchievementTimeli
 import { AddAchievementModal } from '@/components/Achievements/AddAchievementModal';
 import { DEFAULT_ACHIEVEMENTS, storage, STORAGE_KEYS } from '@/lib/storage';
 import { Achievement } from '@/lib/types';
-import { supabase } from '@/lib/supabaseClient';
 import { useAuth } from '@/components/Auth/AuthProvider';
+import {
+  loadAndMergeAchievements,
+  syncRecordDelete,
+  syncRecordUpsert,
+  syncReplaceAll,
+} from '@/lib/cloudSync';
 
 export default function AchievementsPage() {
   const [achievements, setAchievements] = useState<Achievement[]>(DEFAULT_ACHIEVEMENTS);
@@ -27,48 +32,11 @@ export default function AchievementsPage() {
 
   useEffect(() => {
     const loadData = async () => {
-      if (user) {
-        try {
-          const { data, error } = await supabase
-            .from('achievements')
-            .select('*')
-            .eq('user_id', user.id)
-            .order('date', { ascending: false });
-
-          if (data && !error && data.length > 0) {
-            interface DbAchievement {
-              id: string;
-              title: string;
-              role?: string | null;
-              category?: string | null;
-              date: string;
-              description: string;
-              photo_url?: string | null;
-            }
-            const mapped: Achievement[] = (data as unknown as DbAchievement[]).map((d) => ({
-              id: d.id,
-              title: d.title,
-              role: d.role || undefined,
-              category: d.category || undefined,
-              date: d.date,
-              description: d.description,
-              imageBase64: null,
-              photoUrl: d.photo_url,
-            }));
-            setAchievements(mapped);
-            storage.set(STORAGE_KEYS.ACHIEVEMENTS, mapped);
-            return;
-          }
-        } catch (err) {
-          console.warn('Error querying Supabase achievements:', err);
-        }
-      }
-
-      const localData = storage.get<Achievement[]>(STORAGE_KEYS.ACHIEVEMENTS, DEFAULT_ACHIEVEMENTS);
-      setAchievements(localData);
+      const merged = await loadAndMergeAchievements(user?.id);
+      setAchievements(merged);
     };
 
-    loadData();
+    void loadData();
 
     const handleUpdate = () => {
       setAchievements(storage.get<Achievement[]>(STORAGE_KEYS.ACHIEVEMENTS, DEFAULT_ACHIEVEMENTS));
@@ -78,32 +46,14 @@ export default function AchievementsPage() {
   }, [user]);
 
   const handleSave = async (item: Achievement) => {
-    const exists = achievements.some((a) => a.id === item.id);
-    let next: Achievement[];
-    if (exists) {
-      next = achievements.map((a) => (a.id === item.id ? item : a));
-    } else {
-      next = [item, ...achievements];
-    }
+    const stamped: Achievement = { ...item, updatedAt: new Date().toISOString() };
+    const exists = achievements.some((a) => a.id === stamped.id);
+    const next = exists
+      ? achievements.map((a) => (a.id === stamped.id ? stamped : a))
+      : [stamped, ...achievements];
     setAchievements(next);
     storage.set(STORAGE_KEYS.ACHIEVEMENTS, next);
-
-    if (user) {
-      try {
-        await supabase.from('achievements').upsert({
-          id: item.id,
-          user_id: user.id,
-          title: item.title,
-          role: item.role || null,
-          category: item.category || 'General',
-          date: item.date,
-          description: item.description,
-          photo_url: item.photoUrl || null,
-        });
-      } catch (err) {
-        console.error('Failed to sync achievement to Supabase:', err);
-      }
-    }
+    await syncRecordUpsert('achievements', stamped, user?.id);
   };
 
   const handleDelete = async (id: string) => {
@@ -111,14 +61,7 @@ export default function AchievementsPage() {
       const next = achievements.filter((a) => a.id !== id);
       setAchievements(next);
       storage.set(STORAGE_KEYS.ACHIEVEMENTS, next);
-
-      if (user) {
-        try {
-          await supabase.from('achievements').delete().eq('id', id);
-        } catch (err) {
-          console.error('Failed to delete achievement from Supabase:', err);
-        }
-      }
+      await syncRecordDelete('achievements', id, user?.id);
     }
   };
 
@@ -134,8 +77,11 @@ export default function AchievementsPage() {
 
   const handleReset = () => {
     if (window.confirm('Reset back to sample achievements?')) {
-      setAchievements(DEFAULT_ACHIEVEMENTS);
-      storage.set(STORAGE_KEYS.ACHIEVEMENTS, DEFAULT_ACHIEVEMENTS);
+      const ts = new Date().toISOString();
+      const stamped = DEFAULT_ACHIEVEMENTS.map((a) => ({ ...a, updatedAt: ts }));
+      setAchievements(stamped);
+      storage.set(STORAGE_KEYS.ACHIEVEMENTS, stamped);
+      void syncReplaceAll('achievements', stamped, user?.id);
     }
   };
 

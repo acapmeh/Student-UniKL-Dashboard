@@ -21,9 +21,16 @@ import { StudyPlanModal } from '@/components/Timetable/StudyPlanModal';
 import { calcCGPA, getAcademicStanding } from '@/lib/grading';
 import { buildSemestersFromStudyPlan } from '@/lib/studyPlanHelper';
 import { DEFAULT_RESULTS, storage, STORAGE_KEYS } from '@/lib/storage';
-import { Semester, StudyPlanData, Subject } from '@/lib/types';
-import { supabase } from '@/lib/supabaseClient';
+import { Semester, StudyPlanData } from '@/lib/types';
 import { useAuth } from '@/components/Auth/AuthProvider';
+import {
+  loadAndMergeSemesters,
+  loadAndMergeStudyPlan,
+  syncRecordDelete,
+  syncRecordUpsert,
+  syncReplaceAll,
+  syncStudyPlanUpsert,
+} from '@/lib/cloudSync';
 
 export default function ResultsPage() {
   const [semesters, setSemesters] = useState<Semester[]>(DEFAULT_RESULTS);
@@ -35,112 +42,44 @@ export default function ResultsPage() {
   const { user } = useAuth();
 
   useEffect(() => {
-    const syncSemestersCloud = async (userId: string, list: Semester[]) => {
-      try {
-        await supabase.from('semesters').delete().eq('user_id', userId);
-        if (list.length > 0) {
-          await supabase.from('semesters').upsert(
-            list.map((sem) => ({
-              id: sem.id,
-              user_id: userId,
-              name: sem.name,
-              subjects: sem.subjects,
-            }))
-          );
-        }
-      } catch (err) {
-        console.warn('Error syncing semesters to Supabase:', err);
-      }
-    };
-
     const loadSemesters = async () => {
-      const localData = storage.get<Semester[]>(STORAGE_KEYS.RESULTS, DEFAULT_RESULTS);
-      const savedPlan = storage.get<StudyPlanData | null>(STORAGE_KEYS.STUDY_PLAN, null);
-      const hasLocalStudyPlanSemesters =
-        Boolean(savedPlan) && localData.some((s) => s.id.startsWith('sp-sem-'));
-
-      if (user) {
-        try {
-          const { data, error } = await supabase
-            .from('semesters')
-            .select('*')
-            .eq('user_id', user.id);
-
-          if (data && !error && data.length > 0) {
-            interface DbSemester {
-              id: string;
-              name: string;
-              subjects?: Subject[];
-            }
-            const mapped: Semester[] = (data as unknown as DbSemester[]).map((d) => ({
-              id: d.id,
-              name: d.name,
-              subjects: Array.isArray(d.subjects) ? d.subjects : [],
-            }));
-            const cloudHasStudyPlan = mapped.some((s) => s.id.startsWith('sp-sem-'));
-            if (hasLocalStudyPlanSemesters && !cloudHasStudyPlan) {
-              // Keep freshly synced Study Plan semesters from /timetable and push them up
-              setSemesters(localData);
-              void syncSemestersCloud(user.id, localData);
-              return;
-            }
-            setSemesters(mapped);
-            storage.set(STORAGE_KEYS.RESULTS, mapped);
-            return;
-          }
-        } catch (err) {
-          console.warn('Error loading semesters from Supabase:', err);
-        }
-      }
-
-      setSemesters(localData);
+      const [mergedSemesters, mergedPlan] = await Promise.all([
+        loadAndMergeSemesters(user?.id),
+        loadAndMergeStudyPlan(user?.id),
+      ]);
+      setSemesters(mergedSemesters);
+      setStudyPlan(mergedPlan);
     };
 
-    loadSemesters();
+    void loadSemesters();
 
     const syncAll = () => {
       setSemesters(storage.get<Semester[]>(STORAGE_KEYS.RESULTS, DEFAULT_RESULTS));
       setStudyPlan(storage.get<StudyPlanData | null>(STORAGE_KEYS.STUDY_PLAN, null));
     };
-    setStudyPlan(storage.get<StudyPlanData | null>(STORAGE_KEYS.STUDY_PLAN, null));
     window.addEventListener('dashboard_storage_update', syncAll);
     return () => window.removeEventListener('dashboard_storage_update', syncAll);
   }, [user]);
 
-  const syncSemestersToCloud = async (synced: Semester[], replaceAll = false) => {
-    if (!user) return;
-    try {
-      if (replaceAll) {
-        await supabase.from('semesters').delete().eq('user_id', user.id);
-      }
-      for (const sem of synced) {
-        await supabase.from('semesters').upsert({
-          id: sem.id,
-          user_id: user.id,
-          name: sem.name,
-          subjects: sem.subjects,
-        });
-      }
-    } catch (err) {
-      console.error('Failed to sync semesters to Supabase:', err);
-    }
-  };
-
   const handleSaveStudyPlan = (plan: StudyPlanData) => {
-    setStudyPlan(plan);
-    storage.set(STORAGE_KEYS.STUDY_PLAN, plan);
+    const stamped = { ...plan, updatedAt: new Date().toISOString() };
+    setStudyPlan(stamped);
+    void syncStudyPlanUpsert(stamped, user?.id);
   };
 
   const handleClearStudyPlan = () => {
     setStudyPlan(null);
-    storage.remove(STORAGE_KEYS.STUDY_PLAN);
+    void syncStudyPlanUpsert(null, user?.id);
   };
 
   const handleSyncedResults = (synced: Semester[]) => {
-    setSemesters(synced);
-    setSyncNotice(`Auto-synced ${synced.length} completed semesters from Study Plan PDF!`);
+    const ts = new Date().toISOString();
+    const stamped = synced.map((s) => ({ ...s, updatedAt: ts }));
+    setSemesters(stamped);
+    storage.set(STORAGE_KEYS.RESULTS, stamped);
+    setSyncNotice(`Auto-synced ${stamped.length} completed semesters from Study Plan PDF!`);
     setTimeout(() => setSyncNotice(null), 5000);
-    void syncSemestersToCloud(synced, true);
+    void syncReplaceAll('semesters', stamped, user?.id);
   };
 
   const handleResyncFromPlan = () => {
@@ -151,8 +90,6 @@ export default function ResultsPage() {
       setTimeout(() => setSyncNotice(null), 4000);
       return;
     }
-    setSemesters(synced);
-    storage.set(STORAGE_KEYS.RESULTS, synced);
     handleSyncedResults(synced);
   };
 
@@ -160,22 +97,11 @@ export default function ResultsPage() {
   const standing = getAcademicStanding(stats.cgpa);
 
   const handleUpdateSemester = async (updated: Semester) => {
-    const next = semesters.map((s) => (s.id === updated.id ? updated : s));
+    const stamped: Semester = { ...updated, updatedAt: new Date().toISOString() };
+    const next = semesters.map((s) => (s.id === stamped.id ? stamped : s));
     setSemesters(next);
     storage.set(STORAGE_KEYS.RESULTS, next);
-
-    if (user) {
-      try {
-        await supabase.from('semesters').upsert({
-          id: updated.id,
-          user_id: user.id,
-          name: updated.name,
-          subjects: updated.subjects,
-        });
-      } catch (err) {
-        console.error('Failed to sync semester to Supabase:', err);
-      }
-    }
+    await syncRecordUpsert('semesters', stamped, user?.id);
   };
 
   const handleDeleteSemester = async (id: string) => {
@@ -183,19 +109,13 @@ export default function ResultsPage() {
       const next = semesters.filter((s) => s.id !== id);
       setSemesters(next);
       storage.set(STORAGE_KEYS.RESULTS, next);
-
-      if (user) {
-        try {
-          await supabase.from('semesters').delete().eq('id', id);
-        } catch (err) {
-          console.error('Failed to delete semester from Supabase:', err);
-        }
-      }
+      await syncRecordDelete('semesters', id, user?.id);
     }
   };
 
   const handleAddSemester = () => {
     const nextIndex = semesters.length + 1;
+    const ts = new Date().toISOString();
     const newSem: Semester = {
       id: `sem-${Date.now()}`,
       name: `Semester ${nextIndex}`,
@@ -208,16 +128,21 @@ export default function ResultsPage() {
           grade: 'A',
         },
       ],
+      updatedAt: ts,
     };
     const next = [...semesters, newSem];
     setSemesters(next);
     storage.set(STORAGE_KEYS.RESULTS, next);
+    void syncRecordUpsert('semesters', newSem, user?.id);
   };
 
   const handleReset = () => {
     if (window.confirm('Reset results back to UniKL sample semester data?')) {
-      setSemesters(DEFAULT_RESULTS);
-      storage.set(STORAGE_KEYS.RESULTS, DEFAULT_RESULTS);
+      const ts = new Date().toISOString();
+      const stamped = DEFAULT_RESULTS.map((s) => ({ ...s, updatedAt: ts }));
+      setSemesters(stamped);
+      storage.set(STORAGE_KEYS.RESULTS, stamped);
+      void syncReplaceAll('semesters', stamped, user?.id);
     }
   };
 

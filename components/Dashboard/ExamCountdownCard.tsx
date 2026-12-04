@@ -17,9 +17,16 @@ import {
 import { storage, STORAGE_KEYS, DEFAULT_EXAMS, DEFAULT_EXAM_PERIOD } from '@/lib/storage';
 import { ExamPaper, UniversityExamPeriod } from '@/lib/types';
 import { formatDateDMY, formatTimeRange12h } from '@/lib/timeUtils';
+import { useAuth } from '@/components/Auth/AuthProvider';
+import {
+  loadAndMergeExams,
+  syncRecordDelete,
+  syncRecordUpsert,
+} from '@/lib/cloudSync';
 
 export function ExamCountdownCard() {
   const [exams, setExams] = useState<ExamPaper[]>([]);
+  const { user } = useAuth();
   const [period] = useState<UniversityExamPeriod>(DEFAULT_EXAM_PERIOD);
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [showAllExams, setShowAllExams] = useState(false);
@@ -48,10 +55,11 @@ export function ExamCountdownCard() {
 
   useEffect(() => {
     loadData();
+    void loadAndMergeExams(user?.id).then((merged) => setExams(merged));
     const handleUpdate = () => loadData();
     window.addEventListener('dashboard_storage_update', handleUpdate);
     return () => window.removeEventListener('dashboard_storage_update', handleUpdate);
-  }, []);
+  }, [user]);
 
   // Sort exams by date/time
   const sortedExams = [...exams].sort((a, b) => {
@@ -106,11 +114,13 @@ export function ExamCountdownCard() {
       endTime: newExam.endTime || '12:00',
       venue: newExam.venue || 'Main Exam Hall',
       seatNumber: newExam.seatNumber || '',
+      updatedAt: new Date().toISOString(),
     };
 
     const updated = [...exams, paper];
     setExams(updated);
     storage.set(STORAGE_KEYS.EXAMS, updated);
+    void syncRecordUpsert('exams', paper, user?.id);
     setIsAddOpen(false);
     setNewExam({
       courseCode: '',
@@ -129,6 +139,7 @@ export function ExamCountdownCard() {
       const updated = exams.filter((e) => e.id !== id);
       setExams(updated);
       storage.set(STORAGE_KEYS.EXAMS, updated);
+      void syncRecordDelete('exams', id, user?.id);
     }
   };
 

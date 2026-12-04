@@ -25,6 +25,7 @@ export interface Semester {
   id: string;
   name: string; // e.g. "Semester 1", "Semester 2 (Jul 2024)"
   subjects: Subject[];
+  updatedAt?: string;
 }
 
 export type ClassType = 'Lecture' | 'Tutorial' | 'Computer Lab' | 'Workshop' | 'Studio';
@@ -42,6 +43,7 @@ export interface ClassEntry {
   startTime: string; // "HH:MM" e.g. "10:30"
   endTime: string; // "HH:MM" e.g. "12:30"
   color: string; // Pastel/modern color e.g. "#fecdd3" (pink), "#bfdbfe" (blue), "#dcfce7" (green)
+  updatedAt?: string;
 }
 
 export interface Achievement {
@@ -53,6 +55,7 @@ export interface Achievement {
   category?: string; // e.g. "Competition", "Club", "Volunteering"
   imageBase64: string | null;
   photoUrl?: string | null;
+  updatedAt?: string;
 }
 
 export interface AcademicAdvisor {
@@ -69,6 +72,7 @@ export interface Profile {
   currentSemester: string; // e.g. "Semester 4"
   targetCgpa: number;
   advisor?: AcademicAdvisor;
+  updatedAt?: string;
 }
 
 export type TaskType = 'Assignment' | 'Quiz' | 'Project' | 'Lab Report' | 'Midterm Test';
@@ -86,6 +90,7 @@ export interface TaskItem {
   status: TaskStatus;
   submissionLink?: string;
   notes?: string;
+  updatedAt?: string;
 }
 
 export interface ExamPaper {
@@ -97,6 +102,7 @@ export interface ExamPaper {
   endTime: string; // HH:MM
   venue: string; // e.g. "Exam Hall 1, Level 3"
   seatNumber?: string; // e.g. "B-24"
+  updatedAt?: string;
 }
 
 export interface UniversityExamPeriod {
@@ -133,4 +139,5 @@ export interface StudyPlanData {
   totalListedCredits: number;
   subjects: StudyPlanSubject[];
   importedAt: string;
+  updatedAt?: string;
 }

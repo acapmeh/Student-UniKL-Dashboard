@@ -1,0 +1,888 @@
+'use client';
+
+import { supabase } from './supabaseClient';
+import {
+  DEFAULT_ACHIEVEMENTS,
+  DEFAULT_EXAMS,
+  DEFAULT_PROFILE,
+  DEFAULT_RESULTS,
+  DEFAULT_TASKS,
+  DEFAULT_TIMETABLE,
+  storage,
+  STORAGE_KEYS,
+} from './storage';
+import {
+  Achievement,
+  ClassEntry,
+  ExamPaper,
+  Profile,
+  Semester,
+  StudyPlanData,
+  Subject,
+  TaskItem,
+  TaskStatus,
+  TaskType,
+} from './types';
+import {
+  enqueueSyncOperation,
+  extractPendingSyncSets,
+  flushSyncQueue,
+  mergeLwwCollections,
+  parseTimestampMs,
+  resolveLwwRecord,
+  SyncActionType,
+  SyncEntityType,
+  SyncOperation,
+} from './offlineSync';
+
+export interface SyncMeta {
+  lastSyncedAt?: string;
+  lastError?: string | null;
+}
+
+const SYNC_EVENT = 'unikl_sync_state_change';
+let activeFlushPromise: Promise<{ syncedCount: number; remainingCount: number; error: string | null }> | null =
+  null;
+
+function emitSyncStateChange(): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(SYNC_EVENT));
+  }
+}
+
+export function getSyncQueue(): SyncOperation[] {
+  return storage.get<SyncOperation[]>(STORAGE_KEYS.SYNC_QUEUE, []);
+}
+
+export function setSyncQueue(queue: SyncOperation[]): void {
+  storage.set(STORAGE_KEYS.SYNC_QUEUE, queue);
+  emitSyncStateChange();
+}
+
+export function getSyncMeta(): SyncMeta {
+  return storage.get<SyncMeta>(STORAGE_KEYS.SYNC_META, {});
+}
+
+export function setSyncMeta(meta: SyncMeta): void {
+  storage.set(STORAGE_KEYS.SYNC_META, meta);
+  emitSyncStateChange();
+}
+
+export function getPendingSyncCount(): number {
+  return getSyncQueue().length;
+}
+
+function nowIso(): string {
+  return new Date().toISOString();
+}
+
+function queueOperation(
+  entity: SyncEntityType,
+  recordId: string,
+  action: SyncActionType,
+  payload: unknown,
+  updatedAt: string
+): void {
+  const current = getSyncQueue();
+  const next = enqueueSyncOperation(current, {
+    opId: `${entity}-${recordId}-${Date.now()}`,
+    entity,
+    recordId,
+    action,
+    payload,
+    updatedAt,
+  });
+  setSyncQueue(next);
+}
+
+function isOnlineBrowser(): boolean {
+  return typeof navigator === 'undefined' ? true : navigator.onLine;
+}
+
+function toDbClass(userId: string, entry: ClassEntry, updatedAt: string) {
+  return {
+    id: entry.id,
+    user_id: userId,
+    code: entry.code,
+    subject: entry.subject,
+    class_type: entry.classType || 'Lecture',
+    category: entry.category || null,
+    lecturer: entry.lecturer,
+    room: entry.room,
+    is_online: Boolean(entry.isOnline),
+    day: entry.day,
+    start_time: entry.startTime,
+    end_time: entry.endTime,
+    color: entry.color,
+    updated_at: updatedAt,
+  };
+}
+
+function toDbSemester(userId: string, sem: Semester, updatedAt: string) {
+  return {
+    id: sem.id,
+    user_id: userId,
+    name: sem.name,
+    subjects: sem.subjects,
+    updated_at: updatedAt,
+  };
+}
+
+function toDbTask(userId: string, task: TaskItem, updatedAt: string) {
+  return {
+    id: task.id,
+    user_id: userId,
+    title: task.title,
+    course_code: task.courseCode,
+    course_name: task.courseName || null,
+    type: task.type,
+    due_date: task.dueDate,
+    due_time: task.dueTime || null,
+    weightage: task.weightage ?? null,
+    status: task.status,
+    submission_link: task.submissionLink || null,
+    notes: task.notes || null,
+    updated_at: updatedAt,
+  };
+}
+
+function toDbAchievement(userId: string, item: Achievement, updatedAt: string) {
+  return {
+    id: item.id,
+    user_id: userId,
+    title: item.title,
+    role: item.role || null,
+    category: item.category || 'General',
+    date: item.date,
+    description: item.description,
+    photo_url: item.photoUrl || null,
+    updated_at: updatedAt,
+  };
+}
+
+function toDbExam(userId: string, exam: ExamPaper, updatedAt: string) {
+  return {
+    id: exam.id,
+    user_id: userId,
+    course_code: exam.courseCode,
+    course_name: exam.courseName,
+    exam_date: exam.examDate,
+    start_time: exam.startTime,
+    end_time: exam.endTime,
+    venue: exam.venue,
+    seat_number: exam.seatNumber || null,
+    updated_at: updatedAt,
+  };
+}
+
+function assertNoSbError(error: { message: string } | null): void {
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+async function executeSyncOp(userId: string, op: SyncOperation): Promise<void> {
+  const ts = op.updatedAt || nowIso();
+
+  switch (op.entity) {
+    case 'classes': {
+      if (op.action === 'delete') {
+        const { error } = await supabase
+          .from('classes')
+          .delete()
+          .eq('id', op.recordId)
+          .eq('user_id', userId);
+        assertNoSbError(error);
+        return;
+      }
+      if (op.action === 'replace_all') {
+        const list = (op.payload as ClassEntry[]) || [];
+        const { error: delErr } = await supabase
+          .from('classes')
+          .delete()
+          .eq('user_id', userId);
+        assertNoSbError(delErr);
+        if (list.length > 0) {
+          const { error: upErr } = await supabase
+            .from('classes')
+            .upsert(list.map((c) => toDbClass(userId, c, c.updatedAt || ts)));
+          assertNoSbError(upErr);
+        }
+        return;
+      }
+      const entry = op.payload as ClassEntry;
+      const { error } = await supabase
+        .from('classes')
+        .upsert(toDbClass(userId, entry, ts));
+      assertNoSbError(error);
+      return;
+    }
+
+    case 'semesters': {
+      if (op.action === 'delete') {
+        const { error } = await supabase
+          .from('semesters')
+          .delete()
+          .eq('id', op.recordId)
+          .eq('user_id', userId);
+        assertNoSbError(error);
+        return;
+      }
+      if (op.action === 'replace_all') {
+        const list = (op.payload as Semester[]) || [];
+        const { error: delErr } = await supabase
+          .from('semesters')
+          .delete()
+          .eq('user_id', userId);
+        assertNoSbError(delErr);
+        if (list.length > 0) {
+          const { error: upErr } = await supabase
+            .from('semesters')
+            .upsert(list.map((s) => toDbSemester(userId, s, s.updatedAt || ts)));
+          assertNoSbError(upErr);
+        }
+        return;
+      }
+      const sem = op.payload as Semester;
+      const { error } = await supabase
+        .from('semesters')
+        .upsert(toDbSemester(userId, sem, ts));
+      assertNoSbError(error);
+      return;
+    }
+
+    case 'tasks': {
+      if (op.action === 'delete') {
+        const { error } = await supabase
+          .from('tasks')
+          .delete()
+          .eq('id', op.recordId)
+          .eq('user_id', userId);
+        assertNoSbError(error);
+        return;
+      }
+      if (op.action === 'replace_all') {
+        const list = (op.payload as TaskItem[]) || [];
+        const { error: delErr } = await supabase
+          .from('tasks')
+          .delete()
+          .eq('user_id', userId);
+        assertNoSbError(delErr);
+        if (list.length > 0) {
+          const { error: upErr } = await supabase
+            .from('tasks')
+            .upsert(list.map((t) => toDbTask(userId, t, t.updatedAt || ts)));
+          assertNoSbError(upErr);
+        }
+        return;
+      }
+      const task = op.payload as TaskItem;
+      const { error } = await supabase
+        .from('tasks')
+        .upsert(toDbTask(userId, task, ts));
+      assertNoSbError(error);
+      return;
+    }
+
+    case 'achievements': {
+      if (op.action === 'delete') {
+        const { error } = await supabase
+          .from('achievements')
+          .delete()
+          .eq('id', op.recordId)
+          .eq('user_id', userId);
+        assertNoSbError(error);
+        return;
+      }
+      if (op.action === 'replace_all') {
+        const list = (op.payload as Achievement[]) || [];
+        const { error: delErr } = await supabase
+          .from('achievements')
+          .delete()
+          .eq('user_id', userId);
+        assertNoSbError(delErr);
+        if (list.length > 0) {
+          const { error: upErr } = await supabase
+            .from('achievements')
+            .upsert(list.map((a) => toDbAchievement(userId, a, a.updatedAt || ts)));
+          assertNoSbError(upErr);
+        }
+        return;
+      }
+      const item = op.payload as Achievement;
+      const { error } = await supabase
+        .from('achievements')
+        .upsert(toDbAchievement(userId, item, ts));
+      assertNoSbError(error);
+      return;
+    }
+
+    case 'exams': {
+      if (op.action === 'delete') {
+        const { error } = await supabase
+          .from('exams')
+          .delete()
+          .eq('id', op.recordId)
+          .eq('user_id', userId);
+        assertNoSbError(error);
+        return;
+      }
+      const exam = op.payload as ExamPaper;
+      const { error } = await supabase
+        .from('exams')
+        .upsert(toDbExam(userId, exam, ts));
+      assertNoSbError(error);
+      return;
+    }
+
+    case 'profile': {
+      const profile = op.payload as Profile;
+      const { error } = await supabase.from('profiles').upsert({
+        id: userId,
+        name: profile.name,
+        student_id: profile.studentId,
+        campus: profile.campus,
+        program: profile.program,
+        current_semester: profile.currentSemester,
+        target_cgpa: profile.targetCgpa,
+        advisor: profile.advisor || null,
+        updated_at: ts,
+      });
+      assertNoSbError(error);
+      return;
+    }
+
+    case 'study_plan': {
+      if (op.action === 'delete') {
+        const { error } = await supabase
+          .from('study_plans')
+          .delete()
+          .eq('user_id', userId);
+        assertNoSbError(error);
+        return;
+      }
+      const plan = op.payload as StudyPlanData;
+      const { error } = await supabase.from('study_plans').upsert({
+        user_id: userId,
+        plan,
+        updated_at: ts,
+      });
+      assertNoSbError(error);
+    }
+  }
+}
+
+/**
+ * Flushes any queued offline operations to Supabase when online and authenticated.
+ */
+export async function flushPendingSync(
+  userId: string
+): Promise<{ syncedCount: number; remainingCount: number; error: string | null }> {
+  if (activeFlushPromise) {
+    return activeFlushPromise;
+  }
+
+  activeFlushPromise = (async () => {
+    const queue = getSyncQueue();
+    if (!userId || !isOnlineBrowser()) {
+      return { syncedCount: 0, remainingCount: queue.length, error: null };
+    }
+
+    if (queue.length === 0) {
+      return { syncedCount: 0, remainingCount: 0, error: null };
+    }
+
+    let lastError: string | null = null;
+    const result = await flushSyncQueue(
+      queue,
+      async (op) => {
+        try {
+          await executeSyncOp(userId, op);
+        } catch (err) {
+          lastError = err instanceof Error ? err.message : 'Sync failed';
+          throw err;
+        }
+      },
+      isOnlineBrowser()
+    );
+
+    setSyncQueue(result.remaining);
+    if (result.syncedCount > 0 || result.remaining.length === 0) {
+      setSyncMeta({
+        lastSyncedAt: nowIso(),
+        lastError: lastError,
+      });
+    } else if (lastError) {
+      setSyncMeta({
+        ...getSyncMeta(),
+        lastError,
+      });
+    }
+
+    return {
+      syncedCount: result.syncedCount,
+      remainingCount: result.remaining.length,
+      error: lastError,
+    };
+  })();
+
+  try {
+    return await activeFlushPromise;
+  } finally {
+    activeFlushPromise = null;
+  }
+}
+
+/**
+ * Queues a record upsert and attempts immediate sync if online & signed in.
+ */
+export async function syncRecordUpsert<T extends { id: string; updatedAt?: string }>(
+  entity: Exclude<SyncEntityType, 'profile' | 'study_plan'>,
+  record: T,
+  userId?: string | null
+): Promise<T> {
+  const ts = record.updatedAt || nowIso();
+  const stamped = { ...record, updatedAt: ts };
+  queueOperation(entity, stamped.id, 'upsert', stamped, ts);
+
+  if (userId && isOnlineBrowser()) {
+    await flushPendingSync(userId);
+  }
+  return stamped;
+}
+
+/**
+ * Queues a record deletion and attempts immediate sync if online & signed in.
+ */
+export async function syncRecordDelete(
+  entity: Exclude<SyncEntityType, 'profile' | 'study_plan'>,
+  recordId: string,
+  userId?: string | null
+): Promise<void> {
+  const ts = nowIso();
+  queueOperation(entity, recordId, 'delete', undefined, ts);
+
+  if (userId && isOnlineBrowser()) {
+    await flushPendingSync(userId);
+  }
+}
+
+/**
+ * Queues a full-collection replacement (e.g. Study Plan sync or reset) and flushes when online.
+ */
+export async function syncReplaceAll<T extends { id?: string; updatedAt?: string }>(
+  entity: 'classes' | 'semesters' | 'tasks' | 'achievements',
+  items: T[],
+  userId?: string | null
+): Promise<T[]> {
+  const ts = nowIso();
+  const stamped = items.map((item) => ({ ...item, updatedAt: item.updatedAt || ts }));
+  queueOperation(entity, '__all__', 'replace_all', stamped, ts);
+
+  if (userId && isOnlineBrowser()) {
+    await flushPendingSync(userId);
+  }
+  return stamped;
+}
+
+export async function syncProfileUpsert(
+  profile: Profile,
+  userId?: string | null
+): Promise<Profile> {
+  const ts = nowIso();
+  const stamped: Profile = { ...profile, updatedAt: ts };
+  storage.set(STORAGE_KEYS.PROFILE, stamped);
+  queueOperation('profile', userId || 'local', 'upsert', stamped, ts);
+
+  if (userId && isOnlineBrowser()) {
+    await flushPendingSync(userId);
+  }
+  return stamped;
+}
+
+export async function syncStudyPlanUpsert(
+  plan: StudyPlanData | null,
+  userId?: string | null
+): Promise<void> {
+  const ts = nowIso();
+  if (!plan) {
+    storage.remove(STORAGE_KEYS.STUDY_PLAN);
+    queueOperation('study_plan', userId || 'local', 'delete', undefined, ts);
+  } else {
+    const stamped: StudyPlanData = { ...plan, updatedAt: ts };
+    storage.set(STORAGE_KEYS.STUDY_PLAN, stamped);
+    queueOperation('study_plan', userId || 'local', 'upsert', stamped, ts);
+  }
+
+  if (userId && isOnlineBrowser()) {
+    await flushPendingSync(userId);
+  }
+}
+
+export async function loadAndMergeClasses(userId?: string | null): Promise<ClassEntry[]> {
+  const local = storage.get<ClassEntry[]>(STORAGE_KEYS.TIMETABLE, DEFAULT_TIMETABLE);
+  if (!userId || !isOnlineBrowser()) return local;
+
+  try {
+    await flushPendingSync(userId);
+    const { data, error } = await supabase
+      .from('classes')
+      .select('*')
+      .eq('user_id', userId);
+    if (error || !data || data.length === 0) return local;
+
+    interface DbClass {
+      id: string;
+      code: string;
+      subject: string;
+      class_type?: ClassEntry['classType'];
+      category?: string | null;
+      lecturer: string;
+      room: string;
+      is_online?: boolean;
+      day: number;
+      start_time: string;
+      end_time: string;
+      color: string;
+      updated_at?: string;
+      created_at?: string;
+    }
+
+    const remote: ClassEntry[] = (data as unknown as DbClass[]).map((d) => ({
+      id: d.id,
+      code: d.code,
+      subject: d.subject,
+      classType: d.class_type,
+      category: d.category || undefined,
+      lecturer: d.lecturer,
+      room: d.room,
+      isOnline: d.is_online,
+      day: (d.day >= 0 && d.day <= 4 ? d.day : 0) as 0 | 1 | 2 | 3 | 4,
+      startTime: d.start_time,
+      endTime: d.end_time,
+      color: d.color,
+      updatedAt: d.updated_at || d.created_at,
+    }));
+
+    const sets = extractPendingSyncSets(getSyncQueue(), 'classes');
+    const merged = mergeLwwCollections(local, remote, sets);
+    storage.set(STORAGE_KEYS.TIMETABLE, merged);
+    return merged;
+  } catch (err) {
+    console.warn('Offline/cloud merge fallback for classes:', err);
+    return local;
+  }
+}
+
+export async function loadAndMergeSemesters(userId?: string | null): Promise<Semester[]> {
+  const local = storage.get<Semester[]>(STORAGE_KEYS.RESULTS, DEFAULT_RESULTS);
+  if (!userId || !isOnlineBrowser()) return local;
+
+  try {
+    await flushPendingSync(userId);
+    const { data, error } = await supabase
+      .from('semesters')
+      .select('*')
+      .eq('user_id', userId);
+    if (error || !data || data.length === 0) return local;
+
+    interface DbSemester {
+      id: string;
+      name: string;
+      subjects?: Subject[];
+      updated_at?: string;
+      created_at?: string;
+    }
+
+    const remote: Semester[] = (data as unknown as DbSemester[]).map((d) => ({
+      id: d.id,
+      name: d.name,
+      subjects: Array.isArray(d.subjects) ? d.subjects : [],
+      updatedAt: d.updated_at || d.created_at,
+    }));
+
+    const sets = extractPendingSyncSets(getSyncQueue(), 'semesters');
+    const savedPlan = storage.get<StudyPlanData | null>(STORAGE_KEYS.STUDY_PLAN, null);
+    const hasLocalStudyPlanSemesters =
+      Boolean(savedPlan) && local.some((s) => s.id.startsWith('sp-sem-'));
+    const remoteHasStudyPlan = remote.some((s) => s.id.startsWith('sp-sem-'));
+
+    if (hasLocalStudyPlanSemesters && !remoteHasStudyPlan) {
+      await syncReplaceAll('semesters', local, userId);
+      return local;
+    }
+
+    const merged = mergeLwwCollections(local, remote, sets);
+    storage.set(STORAGE_KEYS.RESULTS, merged);
+    return merged;
+  } catch (err) {
+    console.warn('Offline/cloud merge fallback for semesters:', err);
+    return local;
+  }
+}
+
+export async function loadAndMergeTasks(userId?: string | null): Promise<TaskItem[]> {
+  const local = storage.get<TaskItem[]>(STORAGE_KEYS.TASKS, DEFAULT_TASKS);
+  if (!userId || !isOnlineBrowser()) return local;
+
+  try {
+    await flushPendingSync(userId);
+    const { data, error } = await supabase
+      .from('tasks')
+      .select('*')
+      .eq('user_id', userId);
+    if (error) return local;
+
+    if (!data || data.length === 0) {
+      // Seed remote tasks table from local items that aren't deleted so cross-device LWW works
+      if (local.length > 0) {
+        const ts = nowIso();
+        const stamped = local.map((t) => ({ ...t, updatedAt: t.updatedAt || ts }));
+        await supabase
+          .from('tasks')
+          .upsert(stamped.map((t) => toDbTask(userId, t, t.updatedAt!)));
+      }
+      return local;
+    }
+
+    interface DbTask {
+      id: string;
+      title: string;
+      course_code: string;
+      course_name?: string | null;
+      type: TaskType;
+      due_date: string;
+      due_time?: string | null;
+      weightage?: number | null;
+      status: TaskStatus;
+      submission_link?: string | null;
+      notes?: string | null;
+      updated_at?: string;
+      created_at?: string;
+    }
+
+    const remote: TaskItem[] = (data as unknown as DbTask[]).map((d) => ({
+      id: d.id,
+      title: d.title,
+      courseCode: d.course_code,
+      courseName: d.course_name || undefined,
+      type: d.type,
+      dueDate: d.due_date,
+      dueTime: d.due_time || undefined,
+      weightage: d.weightage ?? undefined,
+      status: d.status,
+      submissionLink: d.submission_link || undefined,
+      notes: d.notes || undefined,
+      updatedAt: d.updated_at || d.created_at,
+    }));
+
+    const sets = extractPendingSyncSets(getSyncQueue(), 'tasks');
+    const merged = mergeLwwCollections(local, remote, sets);
+    storage.set(STORAGE_KEYS.TASKS, merged);
+    return merged;
+  } catch (err) {
+    console.warn('Offline/cloud merge fallback for tasks:', err);
+    return local;
+  }
+}
+
+export async function loadAndMergeAchievements(
+  userId?: string | null
+): Promise<Achievement[]> {
+  const local = storage.get<Achievement[]>(
+    STORAGE_KEYS.ACHIEVEMENTS,
+    DEFAULT_ACHIEVEMENTS
+  );
+  if (!userId || !isOnlineBrowser()) return local;
+
+  try {
+    await flushPendingSync(userId);
+    const { data, error } = await supabase
+      .from('achievements')
+      .select('*')
+      .eq('user_id', userId)
+      .order('date', { ascending: false });
+    if (error || !data || data.length === 0) return local;
+
+    interface DbAchievement {
+      id: string;
+      title: string;
+      role?: string | null;
+      category?: string | null;
+      date: string;
+      description: string;
+      photo_url?: string | null;
+      updated_at?: string;
+      created_at?: string;
+    }
+
+    const remote: Achievement[] = (data as unknown as DbAchievement[]).map((d) => ({
+      id: d.id,
+      title: d.title,
+      role: d.role || undefined,
+      category: d.category || undefined,
+      date: d.date,
+      description: d.description,
+      imageBase64: null,
+      photoUrl: d.photo_url,
+      updatedAt: d.updated_at || d.created_at,
+    }));
+
+    const sets = extractPendingSyncSets(getSyncQueue(), 'achievements');
+    const merged = mergeLwwCollections(local, remote, sets);
+    storage.set(STORAGE_KEYS.ACHIEVEMENTS, merged);
+    return merged;
+  } catch (err) {
+    console.warn('Offline/cloud merge fallback for achievements:', err);
+    return local;
+  }
+}
+
+export async function loadAndMergeExams(userId?: string | null): Promise<ExamPaper[]> {
+  const local = storage.get<ExamPaper[]>(STORAGE_KEYS.EXAMS, DEFAULT_EXAMS);
+  if (!userId || !isOnlineBrowser()) return local;
+
+  try {
+    await flushPendingSync(userId);
+    const { data, error } = await supabase
+      .from('exams')
+      .select('*')
+      .eq('user_id', userId);
+    if (error) return local;
+
+    if (!data || data.length === 0) {
+      if (local.length > 0) {
+        const ts = nowIso();
+        const stamped = local.map((e) => ({ ...e, updatedAt: e.updatedAt || ts }));
+        await supabase
+          .from('exams')
+          .upsert(stamped.map((e) => toDbExam(userId, e, e.updatedAt!)));
+      }
+      return local;
+    }
+
+    interface DbExam {
+      id: string;
+      course_code: string;
+      course_name: string;
+      exam_date: string;
+      start_time: string;
+      end_time: string;
+      venue: string;
+      seat_number?: string | null;
+      updated_at?: string;
+      created_at?: string;
+    }
+
+    const remote: ExamPaper[] = (data as unknown as DbExam[]).map((d) => ({
+      id: d.id,
+      courseCode: d.course_code,
+      courseName: d.course_name,
+      examDate: d.exam_date,
+      startTime: d.start_time,
+      endTime: d.end_time,
+      venue: d.venue,
+      seatNumber: d.seat_number || undefined,
+      updatedAt: d.updated_at || d.created_at,
+    }));
+
+    const sets = extractPendingSyncSets(getSyncQueue(), 'exams');
+    const merged = mergeLwwCollections(local, remote, sets);
+    storage.set(STORAGE_KEYS.EXAMS, merged);
+    return merged;
+  } catch (err) {
+    console.warn('Offline/cloud merge fallback for exams:', err);
+    return local;
+  }
+}
+
+export async function loadAndMergeProfile(userId?: string | null): Promise<Profile> {
+  const local = storage.get<Profile>(STORAGE_KEYS.PROFILE, DEFAULT_PROFILE);
+  if (!userId || !isOnlineBrowser()) return local;
+
+  try {
+    await flushPendingSync(userId);
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', userId)
+      .maybeSingle();
+    if (error || !data) return local;
+
+    const remote: Profile & { id: string } = {
+      id: userId,
+      name: data.name || local.name,
+      studentId: data.student_id || local.studentId,
+      campus: data.campus || local.campus,
+      program: data.program || local.program,
+      currentSemester: data.current_semester || local.currentSemester,
+      targetCgpa: data.target_cgpa ? parseFloat(data.target_cgpa) : local.targetCgpa,
+      advisor: data.advisor || local.advisor,
+      updatedAt: data.updated_at || data.created_at,
+    };
+
+    const winner = resolveLwwRecord({ ...local, id: userId }, remote);
+    if (!winner) return local;
+    const { id: _id, ...cleanProfile } = winner;
+    void _id;
+    storage.set(STORAGE_KEYS.PROFILE, cleanProfile);
+    return cleanProfile;
+  } catch (err) {
+    console.warn('Offline/cloud merge fallback for profile:', err);
+    return local;
+  }
+}
+
+export async function loadAndMergeStudyPlan(
+  userId?: string | null
+): Promise<StudyPlanData | null> {
+  const local = storage.get<StudyPlanData | null>(STORAGE_KEYS.STUDY_PLAN, null);
+  if (!userId || !isOnlineBrowser()) return local;
+
+  try {
+    await flushPendingSync(userId);
+    const { data, error } = await supabase
+      .from('study_plans')
+      .select('*')
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (error || !data || !data.plan) return local;
+
+    const remote = {
+      ...(data.plan as StudyPlanData),
+      updatedAt: data.updated_at || data.created_at || (data.plan as StudyPlanData).importedAt,
+    };
+
+    if (!local) {
+      storage.set(STORAGE_KEYS.STUDY_PLAN, remote);
+      return remote;
+    }
+
+    const localMs = parseTimestampMs(local.updatedAt || local.importedAt);
+    const remoteMs = parseTimestampMs(remote.updatedAt);
+    const winner = localMs >= remoteMs ? local : remote;
+    storage.set(STORAGE_KEYS.STUDY_PLAN, winner);
+    return winner;
+  } catch (err) {
+    console.warn('Offline/cloud merge fallback for study_plan:', err);
+    return local;
+  }
+}
+
+/**
+ * Reconciles all pending offline mutations and refreshes all synced entities from Supabase.
+ */
+export async function syncAllEntitiesWithCloud(userId: string): Promise<void> {
+  if (!userId || !isOnlineBrowser()) return;
+  await flushPendingSync(userId);
+  await Promise.allSettled([
+    loadAndMergeProfile(userId),
+    loadAndMergeClasses(userId),
+    loadAndMergeSemesters(userId),
+    loadAndMergeTasks(userId),
+    loadAndMergeAchievements(userId),
+    loadAndMergeExams(userId),
+    loadAndMergeStudyPlan(userId),
+  ]);
+  setSyncMeta({ lastSyncedAt: nowIso(), lastError: null });
+}

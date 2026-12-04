@@ -83,7 +83,7 @@ export function classifySwCacheStrategy(
     return 'bypass';
   }
 
-  if (parsedUrl.pathname === '/sw.js') {
+  if (parsedUrl.pathname === '/sw.js' || parsedUrl.pathname === '/version.json') {
     return 'bypass';
   }
 
@@ -96,4 +96,56 @@ export function classifySwCacheStrategy(
   }
 
   return 'stale-while-revalidate';
+}
+
+export interface WaitingWorkerLike {
+  postMessage(message: unknown): void;
+}
+
+export interface SwRegistrationLike {
+  waiting?: WaitingWorkerLike | null;
+}
+
+/**
+ * Returns true when an automatic SW/version update check should run
+ * (device is online and minimum throttle interval has elapsed).
+ */
+export function shouldAutoCheckForUpdate(
+  lastCheckedMs: number,
+  nowMs: number,
+  isOnline: boolean,
+  minIntervalMs = 60_000
+): boolean {
+  if (!isOnline) {
+    return false;
+  }
+  return nowMs - lastCheckedMs >= minIntervalMs;
+}
+
+/**
+ * Returns true when both current and fetched build IDs are non-empty and differ.
+ */
+export function isNewBuildAvailable(
+  currentBuildId: string | null | undefined,
+  fetchedBuildId: string | null | undefined
+): boolean {
+  const current = (currentBuildId || '').trim();
+  const fetched = (fetchedBuildId || '').trim();
+  if (!current || !fetched) {
+    return false;
+  }
+  return current !== fetched;
+}
+
+/**
+ * Signals a waiting Service Worker to activate immediately via SKIP_WAITING.
+ */
+export function applyServiceWorkerUpdate(
+  registration: SwRegistrationLike | null | undefined
+): boolean {
+  if (!registration?.waiting) {
+    return false;
+  }
+  registration.waiting.postMessage({ type: 'SKIP_WAITING' });
+  return true;
 }

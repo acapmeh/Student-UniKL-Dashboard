@@ -19,6 +19,11 @@ import { DEFAULT_PROFILE, DEFAULT_RESULTS, DEFAULT_TIMETABLE, STORAGE_KEYS, stor
 import { readStudyPlanPdf } from '@/lib/pdfReader';
 import { buildSemestersFromStudyPlan, enrichTimetableWithStudyPlan } from '@/lib/studyPlanHelper';
 import { supabase } from '@/lib/supabaseClient';
+import {
+  syncProfileUpsert,
+  syncReplaceAll,
+  syncStudyPlanUpsert,
+} from '@/lib/cloudSync';
 
 interface StudyPlanModalProps {
   isOpen: boolean;
@@ -154,63 +159,65 @@ export function StudyPlanModal({
 
   const handleSave = () => {
     if (!draftPlan) return;
-    onSavePlan(draftPlan);
+    const ts = new Date().toISOString();
+    const stampedPlan: StudyPlanData = { ...draftPlan, updatedAt: ts };
+    onSavePlan(stampedPlan);
 
-    if (syncResultsSemesters) {
-      const existingSemesters = storage.get<Semester[]>(STORAGE_KEYS.RESULTS, DEFAULT_RESULTS);
-      const syncedSemesters = buildSemestersFromStudyPlan(draftPlan, existingSemesters);
-      if (syncedSemesters.length > 0) {
-        storage.set(STORAGE_KEYS.RESULTS, syncedSemesters);
-        onSyncedResults?.(syncedSemesters);
-        void (async () => {
-          try {
-            const { data } = await supabase.auth.getUser();
-            const userId = data?.user?.id;
-            if (userId) {
-              await supabase.from('semesters').delete().eq('user_id', userId);
-              await supabase.from('semesters').upsert(
-                syncedSemesters.map((sem) => ({
-                  id: sem.id,
-                  user_id: userId,
-                  name: sem.name,
-                  subjects: sem.subjects,
-                }))
-              );
-            }
-          } catch (err) {
-            console.warn('Cloud semester sync skipped:', err);
-          }
-        })();
+    void (async () => {
+      let userId: string | null = null;
+      try {
+        const { data } = await supabase.auth.getUser();
+        userId = data?.user?.id ?? null;
+      } catch {
+        userId = null;
       }
-    }
 
-    if (enrichTimetable) {
-      const existingClasses = storage.get<ClassEntry[]>(STORAGE_KEYS.TIMETABLE, DEFAULT_TIMETABLE);
-      const enriched = enrichTimetableWithStudyPlan(existingClasses, draftPlan);
-      storage.set(STORAGE_KEYS.TIMETABLE, enriched);
-    }
+      await syncStudyPlanUpsert(stampedPlan, userId);
 
-    if (syncProfile) {
-      const current = storage.get<Profile>(STORAGE_KEYS.PROFILE, DEFAULT_PROFILE);
-      const parsedSem = draftPlan.acadSem ? parseInt(draftPlan.acadSem, 10) : NaN;
-      const updatedProfile: Profile = {
-        ...current,
-        name: draftPlan.studentName || current.name,
-        studentId: draftPlan.studentId || current.studentId,
-        program: draftPlan.programme || current.program,
-        campus: draftPlan.institute || current.campus,
-        currentSemester:
-          Number.isFinite(parsedSem) && parsedSem >= 1 && parsedSem <= 14
-            ? `Semester ${parsedSem}`
-            : current.currentSemester,
-        advisor: {
-          name: draftPlan.academicAdvisor || current.advisor?.name || '',
-          email: current.advisor?.email ?? '',
-          phone: current.advisor?.phone ?? '',
-        },
-      };
-      storage.set(STORAGE_KEYS.PROFILE, updatedProfile);
-    }
+      if (syncResultsSemesters) {
+        const existingSemesters = storage.get<Semester[]>(STORAGE_KEYS.RESULTS, DEFAULT_RESULTS);
+        const syncedSemesters = buildSemestersFromStudyPlan(stampedPlan, existingSemesters);
+        if (syncedSemesters.length > 0) {
+          const stampedSemesters = syncedSemesters.map((s) => ({ ...s, updatedAt: ts }));
+          storage.set(STORAGE_KEYS.RESULTS, stampedSemesters);
+          onSyncedResults?.(stampedSemesters);
+          await syncReplaceAll('semesters', stampedSemesters, userId);
+        }
+      }
+
+      if (enrichTimetable) {
+        const existingClasses = storage.get<ClassEntry[]>(STORAGE_KEYS.TIMETABLE, DEFAULT_TIMETABLE);
+        const enriched = enrichTimetableWithStudyPlan(existingClasses, stampedPlan).map((c) => ({
+          ...c,
+          updatedAt: ts,
+        }));
+        storage.set(STORAGE_KEYS.TIMETABLE, enriched);
+        await syncReplaceAll('classes', enriched, userId);
+      }
+
+      if (syncProfile) {
+        const current = storage.get<Profile>(STORAGE_KEYS.PROFILE, DEFAULT_PROFILE);
+        const parsedSem = stampedPlan.acadSem ? parseInt(stampedPlan.acadSem, 10) : NaN;
+        const updatedProfile: Profile = {
+          ...current,
+          name: stampedPlan.studentName || current.name,
+          studentId: stampedPlan.studentId || current.studentId,
+          program: stampedPlan.programme || current.program,
+          campus: stampedPlan.institute || current.campus,
+          currentSemester:
+            Number.isFinite(parsedSem) && parsedSem >= 1 && parsedSem <= 14
+              ? `Semester ${parsedSem}`
+              : current.currentSemester,
+          advisor: {
+            name: stampedPlan.academicAdvisor || current.advisor?.name || '',
+            email: current.advisor?.email ?? '',
+            phone: current.advisor?.phone ?? '',
+          },
+          updatedAt: ts,
+        };
+        await syncProfileUpsert(updatedProfile, userId);
+      }
+    })();
 
     setHasUnsavedDraft(false);
     onClose();
@@ -218,6 +225,9 @@ export function StudyPlanModal({
 
   const handleClear = () => {
     onClearPlan();
+    void supabase.auth.getUser().then(({ data }) => {
+      void syncStudyPlanUpsert(null, data?.user?.id ?? null);
+    });
     setDraftPlan(null);
     setHasUnsavedDraft(false);
     setFileName(null);

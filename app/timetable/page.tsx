@@ -4,8 +4,13 @@ import React, { useEffect, useState } from 'react';
 import { TimetableGrid } from '@/components/Timetable/TimetableGrid';
 import { DEFAULT_TIMETABLE, storage, STORAGE_KEYS } from '@/lib/storage';
 import { ClassEntry } from '@/lib/types';
-import { supabase } from '@/lib/supabaseClient';
 import { useAuth } from '@/components/Auth/AuthProvider';
+import {
+  loadAndMergeClasses,
+  syncRecordDelete,
+  syncRecordUpsert,
+  syncReplaceAll,
+} from '@/lib/cloudSync';
 import { RotateCcw } from 'lucide-react';
 
 export default function TimetablePage() {
@@ -14,54 +19,11 @@ export default function TimetablePage() {
 
   useEffect(() => {
     const loadClasses = async () => {
-      if (user) {
-        try {
-          const { data, error } = await supabase
-            .from('classes')
-            .select('*')
-            .eq('user_id', user.id);
-
-          if (data && !error && data.length > 0) {
-            interface DbClass {
-              id: string;
-              code: string;
-              subject: string;
-              class_type?: ClassEntry["classType"];
-              lecturer: string;
-              room: string;
-              is_online?: boolean;
-              day: number;
-              start_time: string;
-              end_time: string;
-              color: string;
-            }
-            const mapped: ClassEntry[] = (data as unknown as DbClass[]).map((d) => ({
-              id: d.id,
-              code: d.code,
-              subject: d.subject,
-              classType: d.class_type,
-              lecturer: d.lecturer,
-              room: d.room,
-              isOnline: d.is_online,
-              day: (d.day >= 0 && d.day <= 4 ? d.day : 0) as (0 | 1 | 2 | 3 | 4),
-              startTime: d.start_time,
-              endTime: d.end_time,
-              color: d.color,
-            }));
-            setClasses(mapped);
-            storage.set(STORAGE_KEYS.TIMETABLE, mapped);
-            return;
-          }
-        } catch (err) {
-          console.warn('Error loading classes from Supabase:', err);
-        }
-      }
-
-      const localData = storage.get<ClassEntry[]>(STORAGE_KEYS.TIMETABLE, DEFAULT_TIMETABLE);
-      setClasses(localData);
+      const merged = await loadAndMergeClasses(user?.id);
+      setClasses(merged);
     };
 
-    loadClasses();
+    void loadClasses();
 
     const handleUpdate = () => {
       setClasses(storage.get<ClassEntry[]>(STORAGE_KEYS.TIMETABLE, DEFAULT_TIMETABLE));
@@ -71,56 +33,31 @@ export default function TimetablePage() {
   }, [user]);
 
   const handleSaveClass = async (updatedClass: ClassEntry) => {
-    const exists = classes.some((c) => c.id === updatedClass.id);
-    let next: ClassEntry[];
-    if (exists) {
-      next = classes.map((c) => (c.id === updatedClass.id ? updatedClass : c));
-    } else {
-      next = [...classes, updatedClass];
-    }
+    const stamped: ClassEntry = { ...updatedClass, updatedAt: new Date().toISOString() };
+    const exists = classes.some((c) => c.id === stamped.id);
+    const next = exists
+      ? classes.map((c) => (c.id === stamped.id ? stamped : c))
+      : [...classes, stamped];
+
     setClasses(next);
     storage.set(STORAGE_KEYS.TIMETABLE, next);
-
-    if (user) {
-      try {
-        await supabase.from('classes').upsert({
-          id: updatedClass.id,
-          user_id: user.id,
-          code: updatedClass.code,
-          subject: updatedClass.subject,
-          class_type: updatedClass.classType || 'Lecture',
-          lecturer: updatedClass.lecturer,
-          room: updatedClass.room,
-          is_online: updatedClass.isOnline || false,
-          day: updatedClass.day,
-          start_time: updatedClass.startTime,
-          end_time: updatedClass.endTime,
-          color: updatedClass.color,
-        });
-      } catch (err) {
-        console.error('Failed to sync class to Supabase:', err);
-      }
-    }
+    await syncRecordUpsert('classes', stamped, user?.id);
   };
 
   const handleDeleteClass = async (id: string) => {
     const next = classes.filter((c) => c.id !== id);
     setClasses(next);
     storage.set(STORAGE_KEYS.TIMETABLE, next);
-
-    if (user) {
-      try {
-        await supabase.from('classes').delete().eq('id', id);
-      } catch (err) {
-        console.error('Failed to delete class from Supabase:', err);
-      }
-    }
+    await syncRecordDelete('classes', id, user?.id);
   };
 
   const handleResetToDefault = () => {
     if (window.confirm('Reset timetable back to UniKL sample schedule?')) {
-      setClasses(DEFAULT_TIMETABLE);
-      storage.set(STORAGE_KEYS.TIMETABLE, DEFAULT_TIMETABLE);
+      const ts = new Date().toISOString();
+      const stamped = DEFAULT_TIMETABLE.map((c) => ({ ...c, updatedAt: ts }));
+      setClasses(stamped);
+      storage.set(STORAGE_KEYS.TIMETABLE, stamped);
+      void syncReplaceAll('classes', stamped, user?.id);
     }
   };
 
