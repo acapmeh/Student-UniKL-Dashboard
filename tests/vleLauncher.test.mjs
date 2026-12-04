@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { detectInstallPlatform } from '../.tmp-test/lib/pwaHelper.js';
 import {
   VLE_DEFAULT_WEB_URL,
   VLE_ANDROID_PACKAGE,
   VLE_APP_SCHEME,
-  detectInstallPlatform,
   isUniKlVleUrl,
   normalizeVleTargetUrl,
   buildVleLaunchPlan,

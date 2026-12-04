@@ -1,6 +1,6 @@
-import { detectInstallPlatform, type InstallPlatform } from './pwaHelper.js';
+import type { InstallPlatform } from './pwaHelper';
 
-export { detectInstallPlatform, type InstallPlatform };
+export type { InstallPlatform };
 
 export const VLE_DEFAULT_WEB_URL = 'https://vle.unikl.edu.my/';
 export const VLE_ANDROID_PACKAGE = 'com.openlms.uniklvle';
@@ -116,20 +116,6 @@ export function buildVleLaunchPlan(
     fallbackUrl,
     targetBlank: true,
   };
-}
-
-/**
- * Detects the current browser platform on the client, defaulting to `'desktop'` during SSR.
- */
-export function detectClientVlePlatform(): InstallPlatform {
-  if (typeof navigator === 'undefined') {
-    return 'desktop';
-  }
-
-  return detectInstallPlatform(
-    navigator.userAgent ?? '',
-    navigator.maxTouchPoints ?? 0
-  );
 }
 
 /**

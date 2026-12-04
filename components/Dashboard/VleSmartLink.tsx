@@ -2,10 +2,12 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  buildVleLaunchPlan,
-  detectClientVlePlatform,
-  launchIosVleWithFallback,
+  detectInstallPlatform,
   type InstallPlatform,
+} from '@/lib/pwaHelper';
+import {
+  buildVleLaunchPlan,
+  launchIosVleWithFallback,
 } from '@/lib/vleLauncher';
 
 export type VleSmartLinkProps = {
@@ -27,7 +29,14 @@ export function VleSmartLink({
   const cleanupLaunchRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    setPlatform(detectClientVlePlatform());
+    if (typeof navigator !== 'undefined') {
+      setPlatform(
+        detectInstallPlatform(
+          navigator.userAgent ?? '',
+          navigator.maxTouchPoints ?? 0
+        )
+      );
+    }
 
     return () => {
       cleanupLaunchRef.current?.();
