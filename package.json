@@ -12,6 +12,7 @@
     "@supabase/supabase-js": "^2.109.0",
     "@types/ws": "^8.18.2",
     "lucide-react": "^1.78.0",
+    "motion": "^15.0.1",
     "next": "14.2.35",
     "pdfjs-dist": "^3.11.174",
     "react": "^18",

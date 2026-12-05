@@ -37,12 +37,13 @@ import {
   pruneSentNotificationKeys,
 } from '@/lib/notificationHelper';
 import {
+  DEFAULT_CALENDAR_EVENTS,
   DEFAULT_TASKS,
   DEFAULT_TIMETABLE,
   storage,
   STORAGE_KEYS,
 } from '@/lib/storage';
-import { ClassEntry, TaskItem } from '@/lib/types';
+import { CalendarEvent, ClassEntry, TaskItem } from '@/lib/types';
 import {
   flushPendingSync,
   getPendingSyncCount,
@@ -274,6 +275,10 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
       DEFAULT_TIMETABLE
     );
     const tasks = storage.get<TaskItem[]>(STORAGE_KEYS.TASKS, DEFAULT_TASKS);
+    const events = storage.get<CalendarEvent[]>(
+      STORAGE_KEYS.CALENDAR_EVENTS,
+      DEFAULT_CALENDAR_EVENTS
+    );
     const now = new Date();
     const nowMs = now.getTime();
 
@@ -283,7 +288,7 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
     );
     const sentSet = new Set(Object.keys(sentRecord));
 
-    const dueAlerts = evaluateAllAlerts(classes, tasks, now, sentSet, prefs);
+    const dueAlerts = evaluateAllAlerts(classes, tasks, now, sentSet, prefs, events);
     if (dueAlerts.length === 0) return;
 
     const updatedSent = { ...sentRecord };

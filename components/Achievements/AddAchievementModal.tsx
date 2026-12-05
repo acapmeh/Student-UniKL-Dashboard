@@ -5,6 +5,13 @@ import { X, Trophy, Upload, Calendar, Tag, AlertTriangle, Image as ImageIcon, Tr
 import { Achievement } from '@/lib/types';
 import { supabase } from '@/lib/supabaseClient';
 import { useAuth } from '@/components/Auth/AuthProvider';
+import {
+  MAX_ACHIEVEMENT_PHOTOS,
+  buildAchievementPhotoPath,
+  canAddMorePhotos,
+  getAchievementPhotos,
+} from '@/lib/achievementPhotos';
+import { compressImageFile } from '@/lib/imageCompression';
 
 interface AddAchievementModalProps {
   isOpen: boolean;
@@ -12,6 +19,12 @@ interface AddAchievementModalProps {
   onSave: (achievement: Achievement) => void;
   onDelete?: (id: string) => void;
   editingAchievement?: Achievement | null;
+}
+
+interface DraftPhoto {
+  id: string;
+  previewUrl: string;
+  blob?: Blob;
 }
 
 const CATEGORIES = [
@@ -35,10 +48,10 @@ export function AddAchievementModal({
   const [role, setRole] = useState('');
   const [category, setCategory] = useState(CATEGORIES[0]);
   const [description, setDescription] = useState('');
-  const [imageBase64, setImageBase64] = useState<string | null>(null);
+  const [photos, setPhotos] = useState<DraftPhoto[]>([]);
   const [imageError, setImageError] = useState<string | null>(null);
   const [isProcessingImage, setIsProcessingImage] = useState(false);
-  const [rawFile, setRawFile] = useState<File | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
   const { user } = useAuth();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -50,121 +63,163 @@ export function AddAchievementModal({
       setRole(editingAchievement.role || '');
       setCategory(editingAchievement.category || CATEGORIES[0]);
       setDescription(editingAchievement.description);
-      setImageBase64(editingAchievement.imageBase64);
+      const existing = getAchievementPhotos(editingAchievement);
+      setPhotos(
+        existing.map((url, idx) => ({
+          id: `existing-${editingAchievement.id}-${idx}`,
+          previewUrl: url,
+        }))
+      );
     } else {
       setTitle('');
       setDate(new Date().toISOString().split('T')[0]);
       setRole('');
       setCategory(CATEGORIES[0]);
       setDescription('');
-      setImageBase64(null);
-      setRawFile(null);
+      setPhotos([]);
     }
     setImageError(null);
+    setIsProcessingImage(false);
+    setIsSaving(false);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
   }, [editingAchievement, isOpen]);
 
   if (!isOpen) return null;
 
-  // Resize and compress image using HTML canvas to preserve localStorage
-  const handleImageUpload = (file: File) => {
+  const canAddMore = canAddMorePhotos(photos.map((p) => p.previewUrl));
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const selectedFiles = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (selectedFiles.length === 0) return;
+
     setImageError(null);
 
-    // Hard reject files over 8 MB before compression
-    if (file.size > 8 * 1024 * 1024) {
-      setImageError('File is too large (> 8 MB). Please pick a smaller image.');
+    const remainingSlots = MAX_ACHIEVEMENT_PHOTOS - photos.length;
+    if (remainingSlots <= 0) {
+      setImageError(`Maximum of ${MAX_ACHIEVEMENT_PHOTOS} photos reached. Remove one to add another.`);
       return;
     }
 
+    const filesToProcess = selectedFiles.slice(0, remainingSlots);
+    const skippedCount = selectedFiles.length - filesToProcess.length;
+
     setIsProcessingImage(true);
+    try {
+      const results = await Promise.allSettled(
+        filesToProcess.map((file) => compressImageFile(file, 1280, 0.78))
+      );
 
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const img = new Image();
-      img.onload = () => {
-        try {
-          const canvas = document.createElement('canvas');
-          let width = img.width;
-          let height = img.height;
-          const maxDim = 900;
+      const added: DraftPhoto[] = [];
+      const errors: string[] = [];
 
-          if (width > height && width > maxDim) {
-            height = Math.round((height * maxDim) / width);
-            width = maxDim;
-          } else if (height > maxDim) {
-            width = Math.round((width * maxDim) / height);
-            height = maxDim;
-          }
-
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d');
-          if (ctx) {
-            ctx.drawImage(img, 0, 0, width, height);
-            // Compress as JPEG at 0.78 quality
-            const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.78);
-            setImageBase64(compressedDataUrl);
-          } else {
-            setImageBase64(event.target?.result as string);
-          }
-        } catch (err) {
-          console.error('Error compressing image:', err);
-          setImageBase64(event.target?.result as string);
-        } finally {
-          setIsProcessingImage(false);
+      results.forEach((res, idx) => {
+        if (res.status === 'fulfilled') {
+          added.push({
+            id: `draft-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 7)}`,
+            previewUrl: res.value.dataUrl,
+            blob: res.value.blob,
+          });
+        } else {
+          const msg =
+            res.reason instanceof Error
+              ? res.reason.message
+              : 'Could not process one of the selected images.';
+          errors.push(msg);
         }
-      };
-      img.src = event.target?.result as string;
-    };
-    reader.readAsDataURL(file);
+      });
+
+      if (added.length > 0) {
+        setPhotos((prev) => [...prev, ...added].slice(0, MAX_ACHIEVEMENT_PHOTOS));
+      }
+
+      if (skippedCount > 0) {
+        errors.unshift(
+          `Only ${remainingSlots} more photo${remainingSlots === 1 ? '' : 's'} allowed (max ${MAX_ACHIEVEMENT_PHOTOS}). ${skippedCount} extra file${skippedCount === 1 ? ' was' : 's were'} skipped.`
+        );
+      }
+
+      if (errors.length > 0) {
+        setImageError(errors[0]);
+      }
+    } finally {
+      setIsProcessingImage(false);
+    }
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      setRawFile(file);
-      handleImageUpload(file);
-    }
+  const handleRemovePhoto = (photoId: string) => {
+    setPhotos((prev) => prev.filter((p) => p.id !== photoId));
+    setImageError(null);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim()) return;
+    if (!title.trim() || isProcessingImage || isSaving) return;
 
-    let photoUrl = editingAchievement?.photoUrl || null;
+    setIsSaving(true);
+    const achievementId = editingAchievement ? editingAchievement.id : `ach-${Date.now()}`;
+    const ts = Date.now();
+    const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine;
+    const cappedPhotos = photos.slice(0, MAX_ACHIEVEMENT_PHOTOS);
 
-    if (rawFile && user) {
-      setIsProcessingImage(true);
-      try {
-        const fileExt = rawFile.name.split('.').pop() || 'jpg';
-        const filePath = `${user.id}/${Date.now()}-${Math.random().toString(36).substring(7)}.${fileExt}`;
-        const { error: uploadErr } = await supabase.storage
-          .from('achievement-photos')
-          .upload(filePath, rawFile, { cacheControl: '3600', upsert: true });
+    const resolvedUrls: string[] = [];
 
-        if (!uploadErr) {
-          const { data } = supabase.storage
-            .from('achievement-photos')
-            .getPublicUrl(filePath);
-          photoUrl = data.publicUrl;
-        } else {
-          console.warn('Supabase storage upload error:', uploadErr);
+    try {
+      for (let index = 0; index < cappedPhotos.length; index += 1) {
+        const photo = cappedPhotos[index];
+
+        if (photo.previewUrl.startsWith('https://')) {
+          resolvedUrls.push(photo.previewUrl);
+          continue;
         }
-      } catch (err) {
-        console.error('Storage upload error:', err);
-      } finally {
-        setIsProcessingImage(false);
+
+        if (user && isOnline) {
+          try {
+            const uploadBlob =
+              photo.blob ?? (await (await fetch(photo.previewUrl)).blob());
+            const filePath = buildAchievementPhotoPath(user.id, achievementId, index, ts);
+            const { error: uploadErr } = await supabase.storage
+              .from('achievement-photos')
+              .upload(filePath, uploadBlob, {
+                cacheControl: '3600',
+                upsert: true,
+                contentType: 'image/jpeg',
+              });
+
+            if (!uploadErr) {
+              const { data } = supabase.storage
+                .from('achievement-photos')
+                .getPublicUrl(filePath);
+              resolvedUrls.push(data.publicUrl);
+              continue;
+            }
+            console.warn('Supabase storage upload error:', uploadErr);
+          } catch (err) {
+            console.error('Storage upload error:', err);
+          }
+        }
+
+        resolvedUrls.push(photo.previewUrl);
       }
+    } finally {
+      setIsSaving(false);
     }
 
+    const photoUrls = resolvedUrls.slice(0, MAX_ACHIEVEMENT_PHOTOS);
+    const hasCloudUrl = photoUrls.some((u) => u.startsWith('https://'));
+
     const entry: Achievement = {
-      id: editingAchievement ? editingAchievement.id : `ach-${Date.now()}`,
+      id: achievementId,
       title: title.trim(),
       date: date || new Date().toISOString().split('T')[0],
       role: role.trim() || undefined,
       category,
       description: description.trim(),
-      imageBase64: photoUrl ? null : imageBase64,
-      photoUrl,
+      photoUrls,
+      photoUrl: photoUrls[0] || null,
+      imageBase64: hasCloudUrl ? null : (photoUrls[0] || null),
     };
 
     onSave(entry);
@@ -176,30 +231,35 @@ export function AddAchievementModal({
       <div className="relative w-full max-w-xl rounded-2xl bg-card border border-border shadow-card overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between p-5 border-b border-border bg-bg/40">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-accent/15 text-accent flex items-center justify-center font-bold">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 shrink-0 rounded-lg bg-accent/15 text-accent flex items-center justify-center font-bold">
               <Trophy size={18} />
             </div>
-            <div>
-              <h2 className="text-base font-bold text-fg">
+            <div className="min-w-0">
+              <h2 className="text-base font-bold text-fg truncate">
                 {editingAchievement ? 'Edit Programme / Achievement' : 'Add Programme Joined / Achievement'}
               </h2>
-              <p className="text-xs text-muted">Upload photo and share what you achieved</p>
+              <p className="text-xs text-muted">Upload up to 5 photos and share what you achieved</p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-muted hover:text-fg hover:bg-card-hover transition-colors"
+            aria-label="Close modal"
+            className="shrink-0 p-1.5 rounded-lg text-muted hover:text-fg hover:bg-card-hover transition-colors"
           >
             <X size={18} />
           </button>
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-4 max-h-[80vh] overflow-y-auto">
+        <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-4 max-h-[80vh] overflow-y-auto">
           {imageError && (
-            <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
-              <AlertTriangle size={15} />
+            <div
+              role="alert"
+              className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-500 text-xs flex items-center gap-2"
+            >
+              <AlertTriangle size={15} className="shrink-0" />
               <span>{imageError}</span>
             </div>
           )}
@@ -266,58 +326,84 @@ export function AddAchievementModal({
             />
           </div>
 
-          {/* Photo Upload Area */}
+          {/* Multi-Photo Upload Area */}
           <div>
-            <label className="block text-xs font-semibold text-muted mb-1.5 flex items-center gap-1">
-              <ImageIcon size={12} /> Programme Photo
-            </label>
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <label className="text-xs font-semibold text-muted flex items-center gap-1">
+                <ImageIcon size={12} /> Programme Photos
+              </label>
+              <span className="text-xs font-semibold text-muted tabular-nums">
+                {photos.length} / {MAX_ACHIEVEMENT_PHOTOS} photos
+              </span>
+            </div>
 
-            {imageBase64 ? (
-              <div className="relative rounded-xl border border-border overflow-hidden bg-bg/60 group">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={imageBase64}
-                  alt="Programme Preview"
-                  className="w-full h-48 object-cover object-center"
-                />
-                <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="px-3 py-1.5 rounded-lg bg-card text-fg text-xs font-semibold hover:bg-card-hover"
+            {photos.length > 0 && (
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 mb-3">
+                {photos.map((photo, idx) => (
+                  <div
+                    key={photo.id}
+                    className="relative aspect-[4/3] rounded-xl border border-border overflow-hidden bg-bg/60 group"
                   >
-                    Change Photo
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setImageBase64(null)}
-                    className="px-3 py-1.5 rounded-lg bg-rose-500/80 text-white text-xs font-semibold hover:bg-rose-600"
-                  >
-                    Remove
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div
-                onClick={() => fileInputRef.current?.click()}
-                className="cursor-pointer border-2 border-dashed border-border hover:border-accent/50 rounded-xl p-6 text-center bg-bg/40 hover:bg-bg/60 transition-colors"
-              >
-                <div className="w-10 h-10 rounded-full bg-card border border-border flex items-center justify-center mx-auto text-accent mb-2">
-                  <Upload size={18} />
-                </div>
-                <p className="text-xs font-semibold text-fg">
-                  {isProcessingImage ? 'Compressing photo...' : 'Click to upload event photo'}
-                </p>
-                <p className="text-[11px] text-muted mt-0.5">
-                  PNG, JPG or WEBP (auto-compressed for smooth storage)
-                </p>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={photo.previewUrl}
+                      alt={`Programme preview ${idx + 1}`}
+                      className="w-full h-full object-cover object-center"
+                    />
+                    <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-black/70 text-[10px] font-bold text-white tabular-nums">
+                      {idx + 1}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleRemovePhoto(photo.id)}
+                      aria-label={`Remove photo ${idx + 1}`}
+                      className="absolute top-1.5 right-1.5 p-1 rounded-full bg-black/75 hover:bg-rose-600 text-white border border-white/15 transition-colors"
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                ))}
               </div>
             )}
+
+            <button
+              type="button"
+              onClick={() => {
+                if (!canAddMore) {
+                  setImageError(`Maximum of ${MAX_ACHIEVEMENT_PHOTOS} photos reached. Remove one to add another.`);
+                  return;
+                }
+                fileInputRef.current?.click();
+              }}
+              disabled={isProcessingImage || isSaving}
+              className={`w-full border-2 border-dashed rounded-xl p-5 text-center transition-colors ${
+                canAddMore
+                  ? 'cursor-pointer border-border hover:border-accent/50 bg-bg/40 hover:bg-bg/60'
+                  : 'cursor-not-allowed border-border/60 bg-bg/20 opacity-65'
+              }`}
+            >
+              <div className="w-9 h-9 rounded-full bg-card border border-border flex items-center justify-center mx-auto text-accent mb-2">
+                <Upload size={17} />
+              </div>
+              <p className="text-xs font-semibold text-fg">
+                {isProcessingImage
+                  ? 'Compressing photos...'
+                  : canAddMore
+                    ? photos.length > 0
+                      ? 'Click to add more photos'
+                      : 'Click to upload event photos'
+                    : `Limit reached (${MAX_ACHIEVEMENT_PHOTOS} / ${MAX_ACHIEVEMENT_PHOTOS} photos)`}
+              </p>
+              <p className="text-[11px] text-muted mt-0.5">
+                PNG, JPG or WEBP — up to {MAX_ACHIEVEMENT_PHOTOS} photos (max 8 MB each, auto-compressed)
+              </p>
+            </button>
 
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/*"
+              multiple
+              accept="image/png,image/jpeg,image/webp"
               className="hidden"
               onChange={handleFileChange}
             />
@@ -339,7 +425,7 @@ export function AddAchievementModal({
           </div>
 
           {/* Actions */}
-          <div className="pt-4 border-t border-border flex items-center justify-between">
+          <div className="pt-4 border-t border-border flex items-center justify-between gap-2">
             {editingAchievement && onDelete ? (
               <button
                 type="button"
@@ -363,9 +449,14 @@ export function AddAchievementModal({
               </button>
               <button
                 type="submit"
-                className="px-5 py-2.5 rounded-xl text-xs font-bold bg-accent text-accent-fg hover:opacity-90 shadow-glow transition-all"
+                disabled={isProcessingImage || isSaving}
+                className="px-5 py-2.5 rounded-xl text-xs font-bold bg-accent text-accent-fg hover:opacity-90 shadow-glow transition-all disabled:opacity-60"
               >
-                {editingAchievement ? 'Save Changes' : 'Save Achievement'}
+                {isSaving
+                  ? 'Saving...'
+                  : editingAchievement
+                    ? 'Save Changes'
+                    : 'Save Achievement'}
               </button>
             </div>
           </div>

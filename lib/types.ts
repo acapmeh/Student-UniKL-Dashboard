@@ -55,7 +55,35 @@ export interface Achievement {
   category?: string; // e.g. "Competition", "Club", "Volunteering"
   imageBase64: string | null;
   photoUrl?: string | null;
+  photoUrls?: string[]; // max 5 https URLs or local data URLs
   updatedAt?: string;
+}
+
+export type CalendarEventType = 'Event' | 'Programme' | 'Test' | 'Assignment' | 'Other';
+
+export interface CalendarEvent {
+  id: string;
+  title: string;
+  type: CalendarEventType;
+  date: string; // YYYY-MM-DD
+  allDay: boolean;
+  startTime?: string; // HH:MM
+  endTime?: string; // HH:MM
+  location?: string;
+  notes?: string;
+  updatedAt?: string;
+}
+
+export type FeedbackCategory = 'Suggestion' | 'Compliment';
+
+export interface FeedbackInput {
+  rating: number;
+  category: FeedbackCategory;
+  message: string;
+  studentName?: string;
+  studentId?: string;
+  page?: string;
+  appBuild?: string;
 }
 
 export interface AcademicAdvisor {

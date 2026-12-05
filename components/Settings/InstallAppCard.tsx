@@ -228,6 +228,21 @@ export function InstallAppCard() {
             />
             <span>Assignment deadlines (3d, 1d, today)</span>
           </label>
+
+          <label className="inline-flex items-center gap-2 cursor-pointer text-fg font-semibold">
+            <input
+              type="checkbox"
+              checked={notificationPrefs.enabled && notificationPrefs.eventReminders !== false}
+              onChange={(e) =>
+                updateNotificationPrefs({
+                  enabled: true,
+                  eventReminders: e.target.checked,
+                })
+              }
+              className="accent-[var(--color-accent)] rounded"
+            />
+            <span>Calendar event reminders (1d &amp; 1h before)</span>
+          </label>
         </div>
       </div>
 

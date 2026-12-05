@@ -2,10 +2,12 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { CalendarDays, ExternalLink, Video } from 'lucide-react';
+import { CalendarDays, ExternalLink, Timer, Video } from 'lucide-react';
 import { getNextOrLiveClass } from '@/lib/dashboardHelper';
 import { DEFAULT_PROFILE, DEFAULT_TIMETABLE, STORAGE_KEYS, storage } from '@/lib/storage';
 import { ClassEntry, Profile } from '@/lib/types';
+import { usePomodoro } from '@/components/Pomodoro/PomodoroProvider';
+import { formatMMSS } from '@/lib/pomodoroHelper';
 
 interface NextClassTopBarProps {
   variant?: 'desktop' | 'mobile';
@@ -44,24 +46,57 @@ export function NextClassTopBar({
   }, [fallbackLabel]);
 
   const nextClass = getNextOrLiveClass(classes, now);
+  const { phase, status, remainingMs } = usePomodoro();
+  const isPomodoroActive = status === 'running' || status === 'paused';
+  const pomodoroLabel = `${phase === 'study' ? 'Study' : 'Break'} ${formatMMSS(remainingMs)}`;
+
+  const renderPomodoroPill = (compact: boolean) => {
+    if (!isPomodoroActive) return null;
+    const isRunning = status === 'running';
+    return (
+      <Link
+        href="/pomodoro"
+        className={`inline-flex items-center gap-1.5 rounded-full font-bold border transition-colors tabular-nums min-w-0 ${
+          compact
+            ? 'px-2.5 py-1 text-[11px] max-w-[165px] sm:max-w-none'
+            : 'px-3 py-1.5 text-xs shrink-0'
+        } ${
+          isRunning
+            ? 'bg-accent/15 text-accent border-accent/35 hover:bg-accent/25'
+            : 'bg-card text-muted border-border hover:border-accent/40 hover:text-fg'
+        }`}
+        title={`Pomodoro (${status}) — Open Pomodoro Time`}
+        aria-label={`Pomodoro timer: ${pomodoroLabel}${status === 'paused' ? ', paused' : ''}`}
+      >
+        <Timer
+          size={compact ? 12 : 13}
+          className={`shrink-0 ${isRunning ? 'text-accent animate-pulse' : 'text-muted'}`}
+        />
+        <span className="truncate">{pomodoroLabel}</span>
+        {status === 'paused' && (
+          <span
+            className={`rounded-full bg-bg border border-border font-bold text-muted shrink-0 ${
+              compact ? 'px-1.5 py-0 text-[9px]' : 'px-1.5 py-0.5 text-[10px]'
+            }`}
+          >
+            Paused
+          </span>
+        )}
+      </Link>
+    );
+  };
 
   if (variant === 'mobile') {
-    if (!nextClass) {
-      return (
-        <span className="text-xs text-accent font-bold max-w-[120px] sm:max-w-none truncate">
-          {semester}
-        </span>
-      );
-    }
-
-    const isLive = nextClass.state === 'live';
-
-    return (
+    const mobileClassContent = !nextClass ? (
+      <span className="text-xs text-accent font-bold max-w-[120px] sm:max-w-none truncate">
+        {semester}
+      </span>
+    ) : (
       <div className="flex items-center gap-1.5 min-w-0">
         <Link
           href="/timetable"
           className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors min-w-0 max-w-[180px] ${
-            isLive
+            nextClass.state === 'live'
               ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
               : 'bg-accent/15 text-accent border-accent/25'
           }`}
@@ -69,7 +104,7 @@ export function NextClassTopBar({
         >
           <span
             className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-              isLive ? 'bg-emerald-500 animate-pulse' : 'bg-accent'
+              nextClass.state === 'live' ? 'bg-emerald-500 animate-pulse' : 'bg-accent'
             }`}
           />
           <span className="truncate">
@@ -91,6 +126,19 @@ export function NextClassTopBar({
         )}
       </div>
     );
+
+    if (isPomodoroActive) {
+      return (
+        <div className="flex items-center gap-1.5 min-w-0">
+          {renderPomodoroPill(true)}
+          <div className="hidden sm:flex items-center gap-1.5 min-w-0">
+            {mobileClassContent}
+          </div>
+        </div>
+      );
+    }
+
+    return mobileClassContent;
   }
 
   const todayLabel = now
@@ -114,6 +162,7 @@ export function NextClassTopBar({
         </div>
 
         <div className="flex items-center gap-2.5 shrink-0">
+          {renderPomodoroPill(false)}
           {nextClass ? (
             <>
               <Link

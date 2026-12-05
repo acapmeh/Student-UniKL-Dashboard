@@ -6,10 +6,13 @@ import { usePathname } from 'next/navigation';
 import {
   LayoutDashboard,
   CalendarDays,
+  CalendarRange,
   GraduationCap,
   Trophy,
+  Timer,
   Palette,
   CheckSquare,
+  MessageSquareHeart,
   Menu,
   X,
   LogOut,
@@ -23,12 +26,14 @@ import { Profile, TaskItem } from '@/lib/types';
 import { useTheme } from './ThemeProvider';
 import { usePwa } from './PWA/PwaProvider';
 import { NextClassTopBar } from './Dashboard/NextClassTopBar';
+import { FeedbackDialog } from './Feedback/FeedbackDialog';
 
 export function Sidebar() {
   const pathname = usePathname();
   const [profile, setProfile] = useState<Profile>(DEFAULT_PROFILE);
   const [pendingTasksCount, setPendingTasksCount] = useState(0);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const { currentTheme, themePreset, setTheme } = useTheme();
   const { user, signOut } = useAuth();
   const { isInstalled, platform, canPromptInstall, triggerInstall } = usePwa();
@@ -76,6 +81,12 @@ export function Sidebar() {
       badge: pendingTasksCount > 0 ? `${pendingTasksCount} Due` : null,
     },
     {
+      name: 'Calendar',
+      href: '/calendar',
+      icon: CalendarRange,
+      badge: null,
+    },
+    {
       name: 'Results & CGPA',
       href: '/results',
       icon: GraduationCap,
@@ -85,6 +96,12 @@ export function Sidebar() {
       name: 'Achievements',
       href: '/achievements',
       icon: Trophy,
+      badge: null,
+    },
+    {
+      name: 'Pomodoro Time',
+      href: '/pomodoro',
+      icon: Timer,
       badge: null,
     },
     {
@@ -242,6 +259,18 @@ export function Sidebar() {
 
         {/* Footer Profile Mini Card */}
         <div className="p-4 border-t border-border bg-card space-y-2">
+          <button
+            type="button"
+            onClick={() => {
+              setMobileOpen(false);
+              setFeedbackOpen(true);
+            }}
+            className="w-full py-2.5 px-3 rounded-2xl bg-card hover:bg-card-hover text-muted hover:text-fg border border-border text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+          >
+            <MessageSquareHeart size={15} />
+            Send Feedback
+          </button>
+
           {showInstallButton && (
             <button
               type="button"
@@ -279,6 +308,8 @@ export function Sidebar() {
           )}
         </div>
       </aside>
+
+      <FeedbackDialog open={feedbackOpen} onClose={() => setFeedbackOpen(false)} />
     </>
   );
 }

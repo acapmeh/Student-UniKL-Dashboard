@@ -3,6 +3,8 @@
 import React, { useState } from 'react';
 import { Calendar, User, Edit3, Trash2, Trophy, ChevronDown, ChevronUp } from 'lucide-react';
 import { Achievement } from '@/lib/types';
+import { getAchievementPhotos } from '@/lib/achievementPhotos';
+import { WigglingPhotoCards } from './WigglingPhotoCards';
 
 interface AchievementCardProps {
   achievement: Achievement;
@@ -19,6 +21,7 @@ export function AchievementCard({ achievement, onEdit, onDelete }: AchievementCa
     year: 'numeric',
   });
 
+  const photos = getAchievementPhotos(achievement);
   const shouldTruncate = achievement.description.length > 180;
   const displayedText = expanded || !shouldTruncate
     ? achievement.description
@@ -26,24 +29,22 @@ export function AchievementCard({ achievement, onEdit, onDelete }: AchievementCa
 
   return (
     <div className="rounded-3xl bg-card border border-border shadow-card overflow-hidden group hover:border-accent/40 transition-all duration-200 flex flex-col justify-between">
-      {/* Top Photo or Placeholder */}
-      {achievement.photoUrl || achievement.imageBase64 ? (
-        <div className="relative h-52 sm:h-56 w-full overflow-hidden bg-bg/40">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={(achievement.photoUrl || achievement.imageBase64) ?? undefined}
-            alt={achievement.title}
-            className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
+      {/* Top Wiggling Photo Cards or Placeholder */}
+      {photos.length > 0 ? (
+        <div className="relative w-full bg-bg/40 border-b border-border/70">
+          <WigglingPhotoCards
+            photos={photos}
+            title={achievement.title}
+            heightClassName="h-48 sm:h-52"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-card via-transparent to-transparent opacity-80" />
 
-          <div className="absolute top-3.5 right-3.5 flex items-center gap-1.5 bg-black/70 backdrop-blur-md px-3 py-1 rounded-full text-xs font-bold text-white border border-white/10 shadow-sm">
+          <div className="absolute top-5 right-5 z-20 pointer-events-none flex items-center gap-1.5 bg-black/70 backdrop-blur-md px-3 py-1 rounded-full text-xs font-bold text-white border border-white/10 shadow-sm">
             <Calendar size={13} className="text-accent" />
             <span>{formattedDate}</span>
           </div>
         </div>
       ) : (
-        <div className="h-32 bg-gradient-to-r from-card to-card-hover border-b border-border p-5 flex items-center justify-between">
+        <div className="h-32 bg-card-hover border-b border-border p-5 flex items-center justify-between">
           <div className="w-12 h-12 rounded-2xl bg-accent/20 text-accent flex items-center justify-center font-bold shadow-sm">
             <Trophy size={24} />
           </div>

@@ -3,6 +3,7 @@
 import { supabase } from './supabaseClient';
 import {
   DEFAULT_ACHIEVEMENTS,
+  DEFAULT_CALENDAR_EVENTS,
   DEFAULT_EXAMS,
   DEFAULT_PROFILE,
   DEFAULT_RESULTS,
@@ -13,6 +14,8 @@ import {
 } from './storage';
 import {
   Achievement,
+  CalendarEvent,
+  CalendarEventType,
   ClassEntry,
   ExamPaper,
   Profile,
@@ -148,6 +151,9 @@ function toDbTask(userId: string, task: TaskItem, updatedAt: string) {
 }
 
 function toDbAchievement(userId: string, item: Achievement, updatedAt: string) {
+  const photoUrls = (item.photoUrls || [])
+    .filter((u) => u.startsWith('https://'))
+    .slice(0, 5);
   return {
     id: item.id,
     user_id: userId,
@@ -156,7 +162,24 @@ function toDbAchievement(userId: string, item: Achievement, updatedAt: string) {
     category: item.category || 'General',
     date: item.date,
     description: item.description,
-    photo_url: item.photoUrl || null,
+    photo_url: photoUrls[0] || item.photoUrl || null,
+    photo_urls: photoUrls,
+    updated_at: updatedAt,
+  };
+}
+
+function toDbCalendarEvent(userId: string, event: CalendarEvent, updatedAt: string) {
+  return {
+    id: event.id,
+    user_id: userId,
+    title: event.title,
+    type: event.type || 'Event',
+    date: event.date,
+    all_day: Boolean(event.allDay),
+    start_time: event.startTime || null,
+    end_time: event.endTime || null,
+    location: event.location || null,
+    notes: event.notes || null,
     updated_at: updatedAt,
   };
 }
@@ -332,6 +355,39 @@ async function executeSyncOp(userId: string, op: SyncOperation): Promise<void> {
       const { error } = await supabase
         .from('exams')
         .upsert(toDbExam(userId, exam, ts));
+      assertNoSbError(error);
+      return;
+    }
+
+    case 'calendar_events': {
+      if (op.action === 'delete') {
+        const { error } = await supabase
+          .from('calendar_events')
+          .delete()
+          .eq('id', op.recordId)
+          .eq('user_id', userId);
+        assertNoSbError(error);
+        return;
+      }
+      if (op.action === 'replace_all') {
+        const list = (op.payload as CalendarEvent[]) || [];
+        const { error: delErr } = await supabase
+          .from('calendar_events')
+          .delete()
+          .eq('user_id', userId);
+        assertNoSbError(delErr);
+        if (list.length > 0) {
+          const { error: upErr } = await supabase
+            .from('calendar_events')
+            .upsert(list.map((ev) => toDbCalendarEvent(userId, ev, ev.updatedAt || ts)));
+          assertNoSbError(upErr);
+        }
+        return;
+      }
+      const event = op.payload as CalendarEvent;
+      const { error } = await supabase
+        .from('calendar_events')
+        .upsert(toDbCalendarEvent(userId, event, ts));
       assertNoSbError(error);
       return;
     }
@@ -717,6 +773,7 @@ export async function loadAndMergeAchievements(
       date: string;
       description: string;
       photo_url?: string | null;
+      photo_urls?: string[] | null;
       updated_at?: string;
       created_at?: string;
     }
@@ -730,6 +787,7 @@ export async function loadAndMergeAchievements(
       description: d.description,
       imageBase64: null,
       photoUrl: d.photo_url,
+      photoUrls: d.photo_urls?.length ? d.photo_urls : d.photo_url ? [d.photo_url] : [],
       updatedAt: d.updated_at || d.created_at,
     }));
 
@@ -739,6 +797,71 @@ export async function loadAndMergeAchievements(
     return merged;
   } catch (err) {
     console.warn('Offline/cloud merge fallback for achievements:', err);
+    return local;
+  }
+}
+
+export async function loadAndMergeCalendarEvents(
+  userId?: string | null
+): Promise<CalendarEvent[]> {
+  const local = storage.get<CalendarEvent[]>(
+    STORAGE_KEYS.CALENDAR_EVENTS,
+    DEFAULT_CALENDAR_EVENTS
+  );
+  if (!userId || !isOnlineBrowser()) return local;
+
+  try {
+    await flushPendingSync(userId);
+    const { data, error } = await supabase
+      .from('calendar_events')
+      .select('*')
+      .eq('user_id', userId);
+    if (error) return local;
+
+    if (!data || data.length === 0) {
+      if (local.length > 0) {
+        const ts = nowIso();
+        const stamped = local.map((ev) => ({ ...ev, updatedAt: ev.updatedAt || ts }));
+        await supabase
+          .from('calendar_events')
+          .upsert(stamped.map((ev) => toDbCalendarEvent(userId, ev, ev.updatedAt!)));
+      }
+      return local;
+    }
+
+    interface DbCalendarEvent {
+      id: string;
+      title: string;
+      type: CalendarEventType;
+      date: string;
+      all_day?: boolean;
+      start_time?: string | null;
+      end_time?: string | null;
+      location?: string | null;
+      notes?: string | null;
+      updated_at?: string;
+      created_at?: string;
+    }
+
+    const remote: CalendarEvent[] = (data as unknown as DbCalendarEvent[]).map((d) => ({
+      id: d.id,
+      title: d.title,
+      type: d.type || 'Event',
+      date: d.date,
+      allDay: d.all_day ?? true,
+      startTime: d.start_time || undefined,
+      endTime: d.end_time || undefined,
+      location: d.location || undefined,
+      notes: d.notes || undefined,
+      updatedAt: d.updated_at || d.created_at,
+    }));
+
+    const sets = extractPendingSyncSets(getSyncQueue(), 'calendar_events');
+    const merged = mergeLwwCollections(local, remote, sets);
+    storage.set(STORAGE_KEYS.CALENDAR_EVENTS, merged);
+    return merged;
+  } catch (err) {
+    console.warn('Offline/cloud merge fallback for calendar_events:', err);
     return local;
   }
 }
@@ -904,6 +1027,7 @@ export async function syncAllEntitiesWithCloud(userId: string): Promise<void> {
     loadAndMergeClasses(userId),
     loadAndMergeSemesters(userId),
     loadAndMergeTasks(userId),
+    loadAndMergeCalendarEvents(userId),
     loadAndMergeAchievements(userId),
     loadAndMergeExams(userId),
     loadAndMergeStudyPlan(userId),

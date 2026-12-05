@@ -4,6 +4,7 @@ import {
   DEFAULT_NOTIFICATION_PREFS,
   evaluateClassAlerts,
   evaluateTaskDeadlineAlerts,
+  evaluateEventAlerts,
   evaluateAllAlerts,
   deliverBrowserNotification,
   pruneSentNotificationKeys,
@@ -193,4 +194,110 @@ test('pruneSentNotificationKeys drops expired entries older than maxAgeMs', () =
     maxAge
   );
   assert.deepEqual(pruned, { freshKey: now - 1000 });
+});
+
+const SAMPLE_EVENTS = [
+  {
+    id: 'ev-timed',
+    title: 'Software Engineering Demo',
+    type: 'Test',
+    date: '2026-12-06',
+    allDay: false,
+    startTime: '14:00',
+    endTime: '15:30',
+    location: 'Lab 2',
+  },
+  {
+    id: 'ev-allday',
+    title: 'UniKL Cultural Night',
+    type: 'Programme',
+    date: '2026-12-06',
+    allDay: true,
+    location: 'Dewan Gemilang',
+  },
+];
+
+test('evaluateEventAlerts triggers event_1d and event_1h for timed events and deduplicates sent keys', () => {
+  const sent = new Set();
+  const timedOnly = [SAMPLE_EVENTS[0]];
+
+  // 25 hours before 2026-12-06 14:00 -> 2026-12-05 13:00 (too early)
+  assert.equal(evaluateEventAlerts(timedOnly, new Date(2026, 11, 5, 12, 59, 0), sent).length, 0);
+
+  // 20 hours before -> 2026-12-05 18:00 -> event_1d
+  const alerts1d = evaluateEventAlerts(timedOnly, new Date(2026, 11, 5, 18, 0, 0), sent);
+  assert.equal(alerts1d.length, 1);
+  assert.equal(alerts1d[0].kind, 'event_1d');
+  assert.equal(alerts1d[0].category, 'event');
+  assert.equal(alerts1d[0].route, '/calendar/');
+  assert.match(alerts1d[0].title, /Software Engineering Demo/);
+  sent.add(alerts1d[0].dedupeKey);
+
+  // Re-evaluating in 1d window does not re-fire
+  assert.equal(evaluateEventAlerts(timedOnly, new Date(2026, 11, 6, 10, 0, 0), sent).length, 0);
+
+  // 45 mins before -> 2026-12-06 13:15 -> event_1h
+  const alerts1h = evaluateEventAlerts(timedOnly, new Date(2026, 11, 6, 13, 15, 0), sent);
+  assert.equal(alerts1h.length, 1);
+  assert.equal(alerts1h[0].kind, 'event_1h');
+  assert.equal(alerts1h[0].priority, 'urgent');
+  sent.add(alerts1h[0].dedupeKey);
+
+  // After event start -> 2026-12-06 14:05 -> nothing
+  assert.equal(evaluateEventAlerts(timedOnly, new Date(2026, 11, 6, 14, 5, 0), new Set()).length, 0);
+});
+
+test('evaluateEventAlerts triggers event_1d on day before (>=08:00) and event_morning on event day (>=08:00) for all-day events', () => {
+  const sent = new Set();
+  const allDayOnly = [SAMPLE_EVENTS[1]];
+
+  // Day before at 07:30 -> too early
+  assert.equal(evaluateEventAlerts(allDayOnly, new Date(2026, 11, 5, 7, 30, 0), sent).length, 0);
+
+  // Day before at 08:00 -> event_1d
+  const alerts1d = evaluateEventAlerts(allDayOnly, new Date(2026, 11, 5, 8, 0, 0), sent);
+  assert.equal(alerts1d.length, 1);
+  assert.equal(alerts1d[0].kind, 'event_1d');
+  assert.equal(alerts1d[0].category, 'event');
+  assert.equal(alerts1d[0].route, '/calendar/');
+  sent.add(alerts1d[0].dedupeKey);
+
+  // Event day at 08:15 -> event_morning
+  const alertsMorning = evaluateEventAlerts(allDayOnly, new Date(2026, 11, 6, 8, 15, 0), sent);
+  assert.equal(alertsMorning.length, 1);
+  assert.equal(alertsMorning[0].kind, 'event_morning');
+  sent.add(alertsMorning[0].dedupeKey);
+
+  // Deduplicated
+  assert.equal(evaluateEventAlerts(allDayOnly, new Date(2026, 11, 6, 11, 0, 0), sent).length, 0);
+
+  // Next day -> nothing
+  assert.equal(evaluateEventAlerts(allDayOnly, new Date(2026, 11, 7, 8, 0, 0), new Set()).length, 0);
+});
+
+test('evaluateAllAlerts integrates calendar events and respects eventReminders preference', () => {
+  const now = new Date(2026, 11, 6, 8, 30, 0); // Sunday morning, event day for SAMPLE_EVENTS[1]
+  const withEvents = evaluateAllAlerts([], [], now, new Set(), DEFAULT_NOTIFICATION_PREFS, SAMPLE_EVENTS);
+  assert.equal(withEvents.some((a) => a.kind === 'event_morning' && a.category === 'event'), true);
+
+  const eventsDisabled = evaluateAllAlerts(
+    [],
+    [],
+    now,
+    new Set(),
+    { enabled: true, classReminders: true, taskReminders: true, eventReminders: false },
+    SAMPLE_EVENTS
+  );
+  assert.equal(eventsDisabled.length, 0);
+
+  // Undefined eventReminders defaults to enabled (!== false)
+  const eventsDefaulted = evaluateAllAlerts(
+    [],
+    [],
+    now,
+    new Set(),
+    { enabled: true, classReminders: true, taskReminders: true },
+    SAMPLE_EVENTS
+  );
+  assert.equal(eventsDefaulted.some((a) => a.category === 'event'), true);
 });

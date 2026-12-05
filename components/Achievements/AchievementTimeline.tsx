@@ -3,6 +3,8 @@
 import React from 'react';
 import { Calendar, User, Edit3, Trash2 } from 'lucide-react';
 import { Achievement } from '@/lib/types';
+import { getAchievementPhotos } from '@/lib/achievementPhotos';
+import { WigglingPhotoCards } from './WigglingPhotoCards';
 
 interface AchievementTimelineProps {
   achievements: Achievement[];
@@ -24,6 +26,7 @@ export function AchievementTimeline({ achievements, onEdit, onDelete }: Achievem
           day: 'numeric',
           month: 'short',
         });
+        const photos = getAchievementPhotos(item);
 
         return (
           <div key={item.id} className="relative group">
@@ -35,14 +38,13 @@ export function AchievementTimeline({ achievements, onEdit, onDelete }: Achievem
             {/* Timeline Content Block */}
             <div className="rounded-3xl bg-card border border-border group-hover:border-accent/40 shadow-card overflow-hidden transition-all duration-200">
               <div className="p-5 sm:p-7 flex flex-col md:flex-row gap-6 items-start">
-                {/* Photo (if available) */}
-                {(item.photoUrl || item.imageBase64) && (
-                  <div className="w-full md:w-64 h-48 shrink-0 rounded-2xl overflow-hidden bg-bg/50 border border-border">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={(item.photoUrl || item.imageBase64) ?? undefined}
-                      alt={item.title}
-                      className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
+                {/* Photos (if available) */}
+                {photos.length > 0 && (
+                  <div className="w-full md:w-64 shrink-0 min-w-0 max-w-full rounded-2xl bg-bg/50 border border-border">
+                    <WigglingPhotoCards
+                      photos={photos}
+                      title={item.title}
+                      heightClassName="h-44"
                     />
                   </div>
                 )}

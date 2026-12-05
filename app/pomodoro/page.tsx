@@ -1,0 +1,233 @@
+'use client';
+
+import React from 'react';
+import {
+  BookOpen,
+  Coffee,
+  Pause,
+  Play,
+  RotateCcw,
+  SkipForward,
+  Sparkles,
+  Timer,
+} from 'lucide-react';
+import { KnobSlider } from '@/components/Pomodoro/KnobSlider';
+import { usePomodoro } from '@/components/Pomodoro/PomodoroProvider';
+import { formatMMSS, POMODORO_LIMITS } from '@/lib/pomodoroHelper';
+
+export default function PomodoroPage() {
+  const {
+    phase,
+    status,
+    remainingMs,
+    studyMinutes,
+    breakMinutes,
+    completedToday,
+    setStudyMinutes,
+    setBreakMinutes,
+    start,
+    pause,
+    resume,
+    reset,
+    skip,
+  } = usePomodoro();
+
+  const totalPhaseMs =
+    (phase === 'study' ? studyMinutes : breakMinutes) * 60 * 1000;
+  const progress =
+    totalPhaseMs > 0
+      ? Math.max(0, Math.min(1, remainingMs / totalPhaseMs))
+      : 0;
+
+  const ringRadius = 104;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const strokeDashoffset = ringCircumference * (1 - progress);
+
+  const isEditingLocked = status !== 'idle';
+  const isStudy = phase === 'study';
+
+  return (
+    <div className="max-w-4xl mx-auto space-y-6 animate-fadeIn min-w-0">
+      {/* Page Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <h1 className="text-2xl sm:text-3xl font-black text-fg tracking-tight">
+              Pomodoro Time
+            </h1>
+            <span
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border ${
+                isStudy
+                  ? 'bg-accent/15 text-accent border-accent/35'
+                  : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+              }`}
+            >
+              {isStudy ? <BookOpen size={13} /> : <Coffee size={13} />}
+              <span>{isStudy ? 'Study Session' : 'Break Time'}</span>
+            </span>
+          </div>
+          <p className="text-sm text-muted mt-1">
+            Stay locked in with custom study and break intervals that keep running across pages.
+          </p>
+        </div>
+
+        {/* Daily Stats Pill */}
+        <div className="inline-flex items-center gap-2 self-start sm:self-auto px-3.5 py-2 rounded-2xl bg-card border border-border text-xs font-bold text-fg shadow-sm shrink-0">
+          <Sparkles size={14} className="text-accent shrink-0" />
+          <span>Sessions completed today: {completedToday}</span>
+        </div>
+      </div>
+
+      {/* Main Countdown Card */}
+      <section className="bg-card border border-border rounded-3xl p-5 sm:p-8 flex flex-col items-center justify-center gap-6 shadow-sm">
+        {/* Progress Ring & Countdown */}
+        <div className="relative w-56 h-56 sm:w-64 sm:h-64 flex items-center justify-center">
+          <svg
+            viewBox="0 0 240 240"
+            className="w-full h-full -rotate-90"
+            aria-hidden="true"
+          >
+            <circle
+              cx="120"
+              cy="120"
+              r={ringRadius}
+              fill="none"
+              strokeWidth="10"
+              className="stroke-border"
+              opacity="0.55"
+            />
+            <circle
+              cx="120"
+              cy="120"
+              r={ringRadius}
+              fill="none"
+              strokeWidth="10"
+              strokeLinecap="round"
+              strokeDasharray={ringCircumference}
+              strokeDashoffset={strokeDashoffset}
+              className={`${
+                isStudy
+                  ? 'stroke-accent'
+                  : 'stroke-emerald-500'
+              } transition-[stroke-dashoffset] duration-300 ease-linear`}
+            />
+          </svg>
+
+          <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-4">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-widest text-muted">
+              <Timer size={12} className="text-accent" />
+              {status === 'running'
+                ? 'In Progress'
+                : status === 'paused'
+                  ? 'Paused'
+                  : 'Ready'}
+            </span>
+            <span
+              className="mt-1.5 text-4xl sm:text-5xl font-black tabular-nums tracking-tight text-fg"
+              aria-live="off"
+            >
+              {formatMMSS(remainingMs)}
+            </span>
+            <span className="mt-1.5 text-xs font-semibold text-muted">
+              {isStudy
+                ? `${studyMinutes} min focus`
+                : `${breakMinutes} min break`}
+            </span>
+          </div>
+        </div>
+
+        {/* Transport Controls */}
+        <div className="flex flex-wrap items-center justify-center gap-2.5 w-full">
+          {status === 'idle' && (
+            <button
+              type="button"
+              onClick={start}
+              className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-accent text-accent-fg font-extrabold text-sm shadow-glow hover:opacity-95 transition-opacity cursor-pointer"
+            >
+              <Play size={16} fill="currentColor" />
+              <span>Start</span>
+            </button>
+          )}
+
+          {status === 'running' && (
+            <button
+              type="button"
+              onClick={pause}
+              className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-accent text-accent-fg font-extrabold text-sm shadow-glow hover:opacity-95 transition-opacity cursor-pointer"
+            >
+              <Pause size={16} fill="currentColor" />
+              <span>Pause</span>
+            </button>
+          )}
+
+          {status === 'paused' && (
+            <button
+              type="button"
+              onClick={resume}
+              className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-accent text-accent-fg font-extrabold text-sm shadow-glow hover:opacity-95 transition-opacity cursor-pointer"
+            >
+              <Play size={16} fill="currentColor" />
+              <span>Resume</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={reset}
+            className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-bg border border-border text-fg hover:bg-card-hover font-bold text-sm transition-colors cursor-pointer"
+          >
+            <RotateCcw size={15} />
+            <span>Reset</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={skip}
+            className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-bg border border-border text-fg hover:bg-card-hover font-bold text-sm transition-colors cursor-pointer"
+          >
+            <SkipForward size={15} />
+            <span>{isStudy ? 'Switch to Break' : 'Switch to Study'}</span>
+          </button>
+        </div>
+      </section>
+
+      {/* Rotary Knob Sliders */}
+      <section className="bg-card border border-border rounded-3xl p-5 sm:p-7 space-y-5 shadow-sm">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5">
+          <div>
+            <h2 className="text-base font-extrabold text-fg">
+              Interval Dials
+            </h2>
+            <p className="text-xs text-muted">
+              Drag the rotary dials or use arrow keys to tune your session lengths.
+            </p>
+          </div>
+          {isEditingLocked && (
+            <span className="text-xs font-semibold text-accent">
+              Reset timer to adjust dials
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 place-items-center pt-1">
+          <KnobSlider
+            label="Study"
+            min={POMODORO_LIMITS.study.min}
+            max={POMODORO_LIMITS.study.max}
+            value={studyMinutes}
+            disabled={isEditingLocked}
+            onChange={setStudyMinutes}
+          />
+          <KnobSlider
+            label="Break"
+            min={POMODORO_LIMITS.break.min}
+            max={POMODORO_LIMITS.break.max}
+            value={breakMinutes}
+            disabled={isEditingLocked}
+            onChange={setBreakMinutes}
+          />
+        </div>
+      </section>
+    </div>
+  );
+}

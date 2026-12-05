@@ -1,0 +1,235 @@
+import type { CalendarEvent, CalendarEventType, ExamPaper, TaskItem } from './types';
+import { formatTime12h, formatTimeRange12h, parseTimeToMinutes } from './timeUtils.js';
+
+export const CALENDAR_TYPE_COLORS: Record<CalendarEventType | 'Task' | 'Exam', string> = {
+  Event: '#3B82F6',
+  Programme: '#10B981',
+  Test: '#F43F5E',
+  Assignment: '#F59E0B',
+  Other: '#8B5CF6',
+  Task: '#F97316',
+  Exam: '#EF4444',
+};
+
+export interface MonthGridCell {
+  date: string;
+  day: number;
+  inMonth: boolean;
+  isToday: boolean;
+}
+
+export interface AgendaItem {
+  id: string;
+  source: 'event' | 'task' | 'exam';
+  title: string;
+  subtitle: string;
+  color: string;
+  sortKey: string;
+  readOnly: boolean;
+  href?: string;
+  event?: CalendarEvent;
+}
+
+export function formatLocalDateISO(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function isValidYYYYMMDD(dateStr?: string): boolean {
+  if (!dateStr || typeof dateStr !== 'string') return false;
+  const trimmed = dateStr.trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (!match) return false;
+  const year = parseInt(match[1], 10);
+  const month = parseInt(match[2], 10);
+  const day = parseInt(match[3], 10);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const check = new Date(year, month - 1, day);
+  return (
+    check.getFullYear() === year &&
+    check.getMonth() === month - 1 &&
+    check.getDate() === day
+  );
+}
+
+function normalizeSortTime(time24?: string): string {
+  const mins = parseTimeToMinutes(time24);
+  if (mins === null) return '99:99';
+  const h = String(Math.floor(mins / 60)).padStart(2, '0');
+  const m = String(mins % 60).padStart(2, '0');
+  return `${h}:${m}`;
+}
+
+/**
+ * Builds a 42-cell Sunday-first month calendar grid for the given year and 0-based monthIndex.
+ */
+export function buildMonthGrid(
+  year: number,
+  monthIndex: number,
+  today: Date
+): MonthGridCell[] {
+  const firstOfMonth = new Date(year, monthIndex, 1);
+  const startOffset = firstOfMonth.getDay(); // 0=Sun..6=Sat
+  const todayStr = formatLocalDateISO(today);
+  const cells: MonthGridCell[] = [];
+
+  for (let i = 0; i < 42; i++) {
+    const cellDate = new Date(year, monthIndex, 1 - startOffset + i);
+    const dateStr = formatLocalDateISO(cellDate);
+    cells.push({
+      date: dateStr,
+      day: cellDate.getDate(),
+      inMonth: cellDate.getMonth() === monthIndex && cellDate.getFullYear() === year,
+      isToday: dateStr === todayStr,
+    });
+  }
+
+  return cells;
+}
+
+/**
+ * Formats an event's time label ("All day" or 12-hour range).
+ */
+export function formatEventTimeLabel(
+  event: Pick<CalendarEvent, 'allDay' | 'startTime' | 'endTime'>
+): string {
+  if (event.allDay) return 'All day';
+  const range = formatTimeRange12h(event.startTime, event.endTime);
+  if (range) return range;
+  return event.startTime ? formatTime12h(event.startTime) : '';
+}
+
+/**
+ * Merges calendar events, pending tasks, and exams for a given YYYY-MM-DD date.
+ * All-day items appear first, followed by timed items in ascending HH:MM order.
+ */
+export function getAgendaForDate(
+  date: string,
+  events: CalendarEvent[],
+  tasks: TaskItem[],
+  exams: ExamPaper[]
+): AgendaItem[] {
+  const items: AgendaItem[] = [];
+
+  for (const event of events) {
+    if (event.date !== date) continue;
+    const timeLabel = formatEventTimeLabel(event);
+    const locationPart = event.location?.trim();
+    const subtitle = locationPart
+      ? `${timeLabel} • ${locationPart}`
+      : `${timeLabel} • ${event.type}`;
+    const sortKey = event.allDay
+      ? `0-00:00-${event.title.toLowerCase()}`
+      : `1-${normalizeSortTime(event.startTime)}-${event.title.toLowerCase()}`;
+
+    items.push({
+      id: `event:${event.id}`,
+      source: 'event',
+      title: event.title,
+      subtitle,
+      color: CALENDAR_TYPE_COLORS[event.type] || CALENDAR_TYPE_COLORS.Other,
+      sortKey,
+      readOnly: false,
+      event,
+    });
+  }
+
+  for (const task of tasks) {
+    if (task.status === 'Submitted' || task.dueDate !== date) continue;
+    const dueTimeLabel = task.dueTime
+      ? `Due ${formatTime12h(task.dueTime)}`
+      : 'Due today';
+    const sortKey = task.dueTime
+      ? `1-${normalizeSortTime(task.dueTime)}-${task.title.toLowerCase()}`
+      : `0-00:00-${task.title.toLowerCase()}`;
+
+    items.push({
+      id: `task:${task.id}`,
+      source: 'task',
+      title: `${task.courseCode} · ${task.title}`,
+      subtitle: `${dueTimeLabel} • ${task.type}`,
+      color: CALENDAR_TYPE_COLORS.Task,
+      sortKey,
+      readOnly: true,
+      href: '/tasks',
+    });
+  }
+
+  for (const exam of exams) {
+    if (exam.examDate !== date) continue;
+    const timeLabel = formatTimeRange12h(exam.startTime, exam.endTime);
+    const venuePart = exam.venue?.trim() ? ` • ${exam.venue.trim()}` : '';
+    const seatPart = exam.seatNumber?.trim() ? ` (Seat ${exam.seatNumber.trim()})` : '';
+    const sortKey = exam.startTime
+      ? `1-${normalizeSortTime(exam.startTime)}-${exam.courseCode.toLowerCase()}`
+      : `0-00:00-${exam.courseCode.toLowerCase()}`;
+
+    items.push({
+      id: `exam:${exam.id}`,
+      source: 'exam',
+      title: `${exam.courseCode} · ${exam.courseName}`,
+      subtitle: `${timeLabel}${venuePart}${seatPart}`,
+      color: CALENDAR_TYPE_COLORS.Exam,
+      sortKey,
+      readOnly: true,
+      href: '/',
+    });
+  }
+
+  items.sort((a, b) => a.sortKey.localeCompare(b.sortKey));
+  return items;
+}
+
+/**
+ * Returns the set of YYYY-MM-DD dates that have at least one event, pending task, or exam.
+ */
+export function getMarkedDates(
+  events: CalendarEvent[],
+  tasks: TaskItem[],
+  exams: ExamPaper[]
+): Set<string> {
+  const dates = new Set<string>();
+  for (const event of events) {
+    if (event.date) dates.add(event.date);
+  }
+  for (const task of tasks) {
+    if (task.status !== 'Submitted' && task.dueDate) dates.add(task.dueDate);
+  }
+  for (const exam of exams) {
+    if (exam.examDate) dates.add(exam.examDate);
+  }
+  return dates;
+}
+
+/**
+ * Validates a calendar event draft, returning an array of human-readable error strings.
+ */
+export function validateCalendarEvent(e: Partial<CalendarEvent>): string[] {
+  const errors: string[] = [];
+
+  if (!e.title || !e.title.trim()) {
+    errors.push('Event title is required.');
+  }
+
+  if (!isValidYYYYMMDD(e.date)) {
+    errors.push('Valid date (YYYY-MM-DD) is required.');
+  }
+
+  if (!e.allDay) {
+    const startMin = parseTimeToMinutes(e.startTime);
+    const endMin = parseTimeToMinutes(e.endTime);
+    if (startMin === null) {
+      errors.push('Start time is required for timed events.');
+    }
+    if (endMin === null) {
+      errors.push('End time is required for timed events.');
+    }
+    if (startMin !== null && endMin !== null && endMin <= startMin) {
+      errors.push('End time must be after start time.');
+    }
+  }
+
+  return errors;
+}

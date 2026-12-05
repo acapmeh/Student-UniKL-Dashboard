@@ -1,21 +1,25 @@
-import type { ClassEntry, TaskItem } from './types';
-import { formatTimeRange12h, parseTimeToMinutes } from './timeUtils.js';
+import type { CalendarEvent, ClassEntry, TaskItem } from './types';
+import { formatTime12h, formatTimeRange12h, parseTimeToMinutes } from './timeUtils.js';
 
 export type NotificationRuleKind =
   | 'class_30m'
   | 'class_10m'
   | 'task_3d'
   | 'task_1d'
-  | 'task_due_today';
+  | 'task_due_today'
+  | 'event_1d'
+  | 'event_1h'
+  | 'event_morning'
+  | 'pomodoro_phase';
 
 export interface AlertItem {
   id: string;
   dedupeKey: string;
   kind: NotificationRuleKind;
-  category: 'class' | 'assignment';
+  category: 'class' | 'assignment' | 'event' | 'pomodoro';
   title: string;
   body: string;
-  route: '/timetable/' | '/tasks/';
+  route: '/timetable/' | '/tasks/' | '/calendar/' | '/pomodoro/';
   priority: 'info' | 'warning' | 'urgent';
   timestamp: number;
 }
@@ -24,12 +28,14 @@ export interface NotificationPreferences {
   enabled: boolean;
   classReminders: boolean;
   taskReminders: boolean;
+  eventReminders?: boolean;
 }
 
 export const DEFAULT_NOTIFICATION_PREFS: NotificationPreferences = {
   enabled: true,
   classReminders: true,
   taskReminders: true,
+  eventReminders: true,
 };
 
 function formatLocalDateKey(now: Date): string {
@@ -179,14 +185,138 @@ export function evaluateTaskDeadlineAlerts(
 }
 
 /**
- * Evaluates all due class and assignment alerts respecting user preferences.
+ * Evaluates calendar events for upcoming reminders:
+ * - Timed events: 24h before (event_1d) and 60m before (event_1h)
+ * - All-day events: day before >= 08:00 (event_1d) and event morning >= 08:00 (event_morning)
+ */
+export function evaluateEventAlerts(
+  events: CalendarEvent[],
+  now: Date,
+  sentKeys: Set<string>
+): AlertItem[] {
+  const alerts: AlertItem[] = [];
+  const nowMs = now.getTime();
+
+  for (const event of events) {
+    const eventDate = parseLocalCalendarDate(event.date);
+    if (!eventDate) continue;
+
+    if (!event.allDay && event.startTime) {
+      const startMin = parseTimeToMinutes(event.startTime);
+      if (startMin === null) continue;
+
+      const eventStart = new Date(
+        eventDate.getFullYear(),
+        eventDate.getMonth(),
+        eventDate.getDate(),
+        Math.floor(startMin / 60),
+        startMin % 60,
+        0,
+        0
+      );
+      const diffMs = eventStart.getTime() - nowMs;
+      if (diffMs <= 0 || diffMs > 24 * 60 * 60 * 1000) continue;
+
+      const isOneHourWindow = diffMs <= 60 * 60 * 1000;
+      const kind: NotificationRuleKind = isOneHourWindow ? 'event_1h' : 'event_1d';
+      const dedupeKey = `event:${event.id}:${kind}:${event.date}`;
+      if (sentKeys.has(dedupeKey)) continue;
+
+      const diffMinutes = Math.max(1, Math.ceil(diffMs / 60000));
+      const timeLabel =
+        formatTimeRange12h(event.startTime, event.endTime) ||
+        formatTime12h(event.startTime);
+      const locationOrType = event.location?.trim() || event.type;
+
+      alerts.push({
+        id: dedupeKey,
+        dedupeKey,
+        kind,
+        category: 'event',
+        title: isOneHourWindow
+          ? `Event in ${diffMinutes}m: ${event.title}`
+          : `Upcoming event: ${event.title}`,
+        body: `${timeLabel} • ${locationOrType}`,
+        route: '/calendar/',
+        priority: isOneHourWindow ? 'urgent' : 'warning',
+        timestamp: nowMs,
+      });
+    } else if (event.allDay) {
+      const dayBefore0800 = new Date(
+        eventDate.getFullYear(),
+        eventDate.getMonth(),
+        eventDate.getDate() - 1,
+        8,
+        0,
+        0,
+        0
+      );
+      const eventDay0800 = new Date(
+        eventDate.getFullYear(),
+        eventDate.getMonth(),
+        eventDate.getDate(),
+        8,
+        0,
+        0,
+        0
+      );
+      const eventDayEnd = new Date(
+        eventDate.getFullYear(),
+        eventDate.getMonth(),
+        eventDate.getDate(),
+        23,
+        59,
+        59,
+        999
+      );
+
+      let kind: NotificationRuleKind | null = null;
+      let priority: AlertItem['priority'] = 'warning';
+      let titlePrefix = '';
+
+      if (nowMs >= eventDay0800.getTime() && nowMs <= eventDayEnd.getTime()) {
+        kind = 'event_morning';
+        priority = 'urgent';
+        titlePrefix = 'Today';
+      } else if (nowMs >= dayBefore0800.getTime() && nowMs < eventDay0800.getTime()) {
+        kind = 'event_1d';
+        priority = 'warning';
+        titlePrefix = 'Tomorrow';
+      }
+
+      if (!kind) continue;
+
+      const dedupeKey = `event:${event.id}:${kind}:${event.date}`;
+      if (sentKeys.has(dedupeKey)) continue;
+
+      const locationOrType = event.location?.trim() || event.type;
+      alerts.push({
+        id: dedupeKey,
+        dedupeKey,
+        kind,
+        category: 'event',
+        title: `${titlePrefix}: ${event.title}`,
+        body: `All day • ${locationOrType}`,
+        route: '/calendar/',
+        priority,
+        timestamp: nowMs,
+      });
+    }
+  }
+
+  return alerts;
+}
+
+/**
+ * Evaluates all due class, assignment, and calendar event alerts respecting user preferences.
  */
 export function evaluateAllAlerts(
   classes: ClassEntry[],
   tasks: TaskItem[],
   now: Date,
   sentKeys: Set<string>,
-  prefs: NotificationPreferences = DEFAULT_NOTIFICATION_PREFS
+  prefs: NotificationPreferences = DEFAULT_NOTIFICATION_PREFS,
+  events: CalendarEvent[] = []
 ): AlertItem[] {
   if (!prefs.enabled) {
     return [];
@@ -198,6 +328,9 @@ export function evaluateAllAlerts(
   }
   if (prefs.taskReminders) {
     results.push(...evaluateTaskDeadlineAlerts(tasks, now, sentKeys));
+  }
+  if (prefs.eventReminders !== false) {
+    results.push(...evaluateEventAlerts(events, now, sentKeys));
   }
   return results;
 }

@@ -1,4 +1,13 @@
-import { Achievement, ClassEntry, ExamPaper, Profile, Semester, TaskItem, UniversityExamPeriod } from './types';
+import {
+  Achievement,
+  CalendarEvent,
+  ClassEntry,
+  ExamPaper,
+  Profile,
+  Semester,
+  TaskItem,
+  UniversityExamPeriod,
+} from './types';
 
 const PREFIX = 'unikl_dashboard_';
 
@@ -10,6 +19,10 @@ export const STORAGE_KEYS = {
   ACHIEVEMENTS: `${PREFIX}achievements`,
   TASKS: `${PREFIX}tasks`,
   EXAMS: `${PREFIX}exams`,
+  CALENDAR_EVENTS: `${PREFIX}calendar_events`,
+  POMODORO_SETTINGS: `${PREFIX}pomodoro_settings`,
+  POMODORO_STATE: `${PREFIX}pomodoro_state`,
+  POMODORO_STATS: `${PREFIX}pomodoro_stats`,
   STUDY_PLAN: `${PREFIX}study_plan`,
   SYNC_QUEUE: `${PREFIX}sync_queue`,
   SYNC_META: `${PREFIX}sync_meta`,
@@ -286,6 +299,8 @@ export const DEFAULT_TASKS: TaskItem[] = [
     notes: 'Scored 19/20.',
   },
 ];
+
+export const DEFAULT_CALENDAR_EVENTS: CalendarEvent[] = [];
 
 export const storage = {
   get<T>(key: string, defaultValue: T): T {

@@ -4,6 +4,7 @@ export type SyncEntityType =
   | 'tasks'
   | 'achievements'
   | 'exams'
+  | 'calendar_events'
   | 'profile'
   | 'study_plan';
 

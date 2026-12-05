@@ -6,6 +6,7 @@ import { LoginGate } from '@/components/Auth/LoginGate';
 import { Sidebar } from '@/components/Sidebar';
 import { NextClassTopBar } from '@/components/Dashboard/NextClassTopBar';
 import { PwaProvider } from '@/components/PWA/PwaProvider';
+import { PomodoroProvider } from '@/components/Pomodoro/PomodoroProvider';
 
 export const viewport: Viewport = {
   width: 'device-width',
@@ -88,20 +89,22 @@ export default function RootLayout({
           <AuthProvider>
             <PwaProvider>
               <LoginGate>
-                <div className="flex min-h-screen w-full overflow-x-clip">
-                  <Sidebar />
-                  <main className="flex-1 min-w-0 w-full lg:pl-72 pt-16 lg:pt-0 min-h-screen flex flex-col">
-                    <NextClassTopBar variant="desktop" />
-                    <div className="flex-1 max-w-7xl w-full min-w-0 mx-auto p-3.5 sm:p-6 lg:p-8">
-                      {children}
-                    </div>
-                    <footer className="py-6 px-4 sm:px-8 border-t border-border text-center text-xs text-muted">
-                      <p>
-                        Universiti Kuala Lumpur Student Dashboard • Supabase Cloud & Local Storage Powered
-                      </p>
-                    </footer>
-                  </main>
-                </div>
+                <PomodoroProvider>
+                  <div className="flex min-h-screen w-full overflow-x-clip">
+                    <Sidebar />
+                    <main className="flex-1 min-w-0 w-full lg:pl-72 pt-16 lg:pt-0 min-h-screen flex flex-col">
+                      <NextClassTopBar variant="desktop" />
+                      <div className="flex-1 max-w-7xl w-full min-w-0 mx-auto p-3.5 sm:p-6 lg:p-8">
+                        {children}
+                      </div>
+                      <footer className="py-6 px-4 sm:px-8 border-t border-border text-center text-xs text-muted">
+                        <p>
+                          Universiti Kuala Lumpur Student Dashboard • Supabase Cloud & Local Storage Powered
+                        </p>
+                      </footer>
+                    </main>
+                  </div>
+                </PomodoroProvider>
               </LoginGate>
             </PwaProvider>
           </AuthProvider>
