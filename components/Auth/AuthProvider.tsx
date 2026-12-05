@@ -12,6 +12,7 @@ interface AuthContextType {
   session: Session | null;
   profile: Profile;
   loading: boolean;
+  isPasswordRecovery: boolean;
   signIn: (email: string, password: string) => Promise<{ error: string | null }>;
   signUp: (params: {
     email: string;
@@ -22,6 +23,12 @@ interface AuthContextType {
   }) => Promise<{ error: string | null }>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
+  requestPasswordReset: (email: string) => Promise<{ error: string | null }>;
+  updatePassword: (newPassword: string) => Promise<{ error: string | null }>;
+  lookupMaskedEmail: (
+    studentId: string,
+    fullName: string
+  ) => Promise<{ maskedEmail: string | null; error: string | null }>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -31,6 +38,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<Profile>(DEFAULT_PROFILE);
   const [loading, setLoading] = useState(true);
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
 
   const fetchProfile = async (userId: string, userMeta?: Record<string, unknown>) => {
     try {
@@ -71,6 +79,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let active = true;
 
+    if (
+      typeof window !== 'undefined' &&
+      window.location.hash.includes('type=recovery')
+    ) {
+      setIsPasswordRecovery(true);
+    }
+
     supabase.auth
       .getSession()
       .then(({ data: { session } }) => {
@@ -92,7 +107,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      async (_event, session) => {
+      async (event, session) => {
+        if (event === 'PASSWORD_RECOVERY') {
+          setIsPasswordRecovery(true);
+        } else if (event === 'SIGNED_OUT') {
+          setIsPasswordRecovery(false);
+        }
         setSession(session);
         setUser(session?.user ?? null);
         if (session?.user) {
@@ -169,12 +189,69 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await supabase.auth.signOut();
     setUser(null);
     setSession(null);
+    setIsPasswordRecovery(false);
     setProfile(DEFAULT_PROFILE);
   };
 
   const refreshProfile = async () => {
     if (user) {
       await fetchProfile(user.id, user.user_metadata);
+    }
+  };
+
+  const requestPasswordReset = async (email: string) => {
+    try {
+      const redirectTo =
+        typeof window !== 'undefined'
+          ? `${window.location.origin}/`
+          : 'https://student-unikl-dashboard.netlify.app/';
+      const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+        redirectTo,
+      });
+      if (error) {
+        return { error: error.message };
+      }
+      return { error: null };
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unable to send reset link.';
+      return { error: msg };
+    }
+  };
+
+  const updatePassword = async (newPassword: string) => {
+    try {
+      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      if (error) {
+        return { error: error.message };
+      }
+      setIsPasswordRecovery(false);
+      if (typeof window !== 'undefined' && window.location.hash.includes('type=recovery')) {
+        window.history.replaceState(null, '', window.location.pathname);
+      }
+      return { error: null };
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unable to update password.';
+      return { error: msg };
+    }
+  };
+
+  const lookupMaskedEmail = async (studentId: string, fullName: string) => {
+    try {
+      const { data, error } = await supabase.rpc('lookup_student_email', {
+        p_student_id: studentId.trim(),
+        p_name: fullName.trim(),
+      });
+      if (error) {
+        return { maskedEmail: null, error: error.message };
+      }
+      const res = data as { found?: boolean; masked_email?: string } | null;
+      return {
+        maskedEmail: res?.found && res.masked_email ? res.masked_email : null,
+        error: null,
+      };
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Lookup failed.';
+      return { maskedEmail: null, error: msg };
     }
   };
 
@@ -185,10 +262,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         session,
         profile,
         loading,
+        isPasswordRecovery,
         signIn,
         signUp,
         signOut,
         refreshProfile,
+        requestPasswordReset,
+        updatePassword,
+        lookupMaskedEmail,
       }}
     >
       {children}

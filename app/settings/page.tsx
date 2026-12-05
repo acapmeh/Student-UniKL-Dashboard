@@ -5,6 +5,7 @@ import { Palette, Sparkles } from 'lucide-react';
 import { ThemePresets } from '@/components/Settings/ThemePresets';
 import { ProfileForm } from '@/components/Settings/ProfileForm';
 import { InstallAppCard } from '@/components/Settings/InstallAppCard';
+import { ChangePasswordCard } from '@/components/Settings/ChangePasswordCard';
 
 export default function SettingsPage() {
   return (
@@ -50,6 +51,9 @@ export default function SettingsPage() {
 
       {/* Profile Form & Data Backup */}
       <ProfileForm />
+
+      {/* Account Security & Change Password */}
+      <ChangePasswordCard />
     </div>
   );
 }
