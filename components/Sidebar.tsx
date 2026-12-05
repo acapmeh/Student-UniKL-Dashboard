@@ -115,8 +115,9 @@ export function Sidebar() {
   return (
     <>
       {/* Mobile Top Bar */}
-      <header className="lg:hidden fixed top-0 left-0 right-0 h-16 bg-card border-b border-border z-40 px-4 flex items-center justify-between shadow-xs">
-        <div className="flex items-center gap-3">
+      <header className="lg:hidden fixed top-0 left-0 right-0 bg-card border-b border-border z-40 shadow-xs mobile-safe-header">
+        <div className="h-16 w-full flex items-center justify-between gap-2">
+          <div className="flex items-center gap-3">
           <button
             onClick={() => setMobileOpen(!mobileOpen)}
             className="p-2 rounded-xl bg-bg text-muted hover:text-fg transition-colors"
@@ -139,8 +140,9 @@ export function Sidebar() {
           </Link>
         </div>
 
-        <div className="flex items-center gap-2 min-w-0">
-          <NextClassTopBar variant="mobile" fallbackLabel={profile.currentSemester} />
+          <div className="flex items-center gap-2 min-w-0">
+            <NextClassTopBar variant="mobile" fallbackLabel={profile.currentSemester} />
+          </div>
         </div>
       </header>
 
@@ -154,7 +156,7 @@ export function Sidebar() {
 
       {/* Sidebar Container */}
       <aside
-        className={`fixed top-0 bottom-0 left-0 w-72 bg-card border-r border-border z-50 flex flex-col transition-transform duration-300 ease-in-out lg:translate-x-0 shadow-lg ${
+        className={`fixed top-0 bottom-0 left-0 w-72 bg-card border-r border-border z-50 flex flex-col transition-transform duration-300 ease-in-out lg:translate-x-0 shadow-lg mobile-safe-drawer lg:pt-0 lg:pb-0 ${
           mobileOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >

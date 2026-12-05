@@ -51,16 +51,18 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     document.documentElement.classList.add(selected.cssClass);
     document.documentElement.classList.toggle('dark', selected.isDark);
 
-    // Sync browser / PWA status bar theme-color meta tag
+    // Sync browser / PWA status bar theme-color meta tag with top header surface
+    const headerSurfaceColor =
+      selected.cssClass === 'unikl-cream' ? '#ffffff' : '#0e1d38';
     const themeColorMetas = document.querySelectorAll('meta[name="theme-color"]');
     if (themeColorMetas.length > 0) {
       themeColorMetas.forEach((meta) => {
-        meta.setAttribute('content', selected.bgPreview);
+        meta.setAttribute('content', headerSurfaceColor);
       });
     } else {
       const meta = document.createElement('meta');
       meta.name = 'theme-color';
-      meta.content = selected.bgPreview;
+      meta.content = headerSurfaceColor;
       document.head.appendChild(meta);
     }
   };

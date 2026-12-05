@@ -676,7 +676,7 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-4 left-4 lg:left-[19.5rem] z-40 max-w-[calc(100vw-2rem)] flex items-center gap-2 px-3.5 py-2 rounded-full bg-card/95 backdrop-blur-md border border-amber-500/45 text-fg shadow-lg text-xs font-bold"
+          className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] left-4 lg:left-[19.5rem] z-40 max-w-[calc(100vw-2rem)] flex items-center gap-2 px-3.5 py-2 rounded-full bg-card/95 backdrop-blur-md border border-amber-500/45 text-fg shadow-lg text-xs font-bold"
         >
           {!isOnline ? (
             <>
@@ -715,7 +715,7 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
       {activeAlerts.length > 0 && (
         <div
           aria-live="polite"
-          className="fixed top-20 lg:top-4 right-4 z-50 w-[calc(100vw-2rem)] sm:w-96 space-y-2 pointer-events-none"
+          className="fixed mobile-safe-top-toast lg:top-4 right-4 z-50 w-[calc(100vw-2rem)] sm:w-96 space-y-2 pointer-events-none"
         >
           {activeAlerts.slice(0, 3).map((alert) => (
             <div
@@ -765,7 +765,7 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
       {updateAvailable && !dismissedUpdateBanner && (
         <div
           role="alert"
-          className="fixed bottom-4 right-4 z-50 w-[calc(100vw-2rem)] sm:w-auto max-w-sm p-3.5 rounded-2xl bg-card border border-accent/50 shadow-2xl flex items-center justify-between gap-3"
+          className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] right-4 z-50 w-[calc(100vw-2rem)] sm:w-auto max-w-sm p-3.5 rounded-2xl bg-card border border-accent/50 shadow-2xl flex items-center justify-between gap-3"
         >
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-xl bg-accent/20 text-accent flex items-center justify-center shrink-0">

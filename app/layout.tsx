@@ -12,7 +12,7 @@ export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   viewportFit: 'cover',
-  themeColor: '#081226',
+  themeColor: '#0e1d38',
 };
 
 export const metadata: Metadata = {
@@ -92,12 +92,12 @@ export default function RootLayout({
                 <PomodoroProvider>
                   <div className="flex min-h-screen w-full overflow-x-clip">
                     <Sidebar />
-                    <main className="flex-1 min-w-0 w-full lg:pl-72 pt-16 lg:pt-0 min-h-screen flex flex-col">
+                    <main className="flex-1 min-w-0 w-full lg:pl-72 mobile-safe-main lg:pt-0 min-h-screen flex flex-col">
                       <NextClassTopBar variant="desktop" />
                       <div className="flex-1 max-w-7xl w-full min-w-0 mx-auto p-3.5 sm:p-6 lg:p-8">
                         {children}
                       </div>
-                      <footer className="py-6 px-4 sm:px-8 border-t border-border text-center text-xs text-muted">
+                      <footer className="pt-6 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] px-4 sm:px-8 border-t border-border text-center text-xs text-muted">
                         <p>
                           Universiti Kuala Lumpur Student Dashboard • Supabase Cloud & Local Storage Powered
                         </p>
