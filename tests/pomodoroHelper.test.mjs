@@ -7,6 +7,8 @@ import {
   angleToValue,
   getRemainingMs,
   advancePhase,
+  enterRingingState,
+  stopAlarmAndAdvance,
   rollDailyStats,
   formatMMSS,
 } from '../.tmp-test/lib/pomodoroHelper.js';
@@ -151,4 +153,81 @@ test('formatMMSS clamps >= 0 and formats ceil seconds as MM:SS', () => {
   assert.equal(formatMMSS(1), '00:01');
   assert.equal(formatMMSS(0), '00:00');
   assert.equal(formatMMSS(-2500), '00:00');
+});
+
+test('enterRingingState enters ringing with 0ms remaining and increments completedToday for study only', () => {
+  const settings = { studyMinutes: 25, breakMinutes: 5 };
+  const nowMs = new Date(2026, 11, 5, 14, 30, 0).getTime();
+
+  const runningStudy = {
+    phase: 'study',
+    status: 'running',
+    phaseEndsAt: nowMs,
+    remainingMsWhenPaused: null,
+    completedToday: 1,
+    dayKey: '2026-12-05',
+  };
+
+  const ringingStudy = enterRingingState(runningStudy, nowMs);
+  assert.equal(ringingStudy.phase, 'study');
+  assert.equal(ringingStudy.status, 'ringing');
+  assert.equal(ringingStudy.phaseEndsAt, null);
+  assert.equal(ringingStudy.remainingMsWhenPaused, 0);
+  assert.equal(ringingStudy.completedToday, 2);
+  assert.equal(getRemainingMs(ringingStudy, settings, nowMs + 5000), 0);
+
+  const runningBreak = {
+    phase: 'break',
+    status: 'running',
+    phaseEndsAt: nowMs,
+    remainingMsWhenPaused: null,
+    completedToday: 2,
+    dayKey: '2026-12-05',
+  };
+
+  const ringingBreak = enterRingingState(runningBreak, nowMs);
+  assert.equal(ringingBreak.phase, 'break');
+  assert.equal(ringingBreak.status, 'ringing');
+  assert.equal(ringingBreak.completedToday, 2);
+});
+
+test('stopAlarmAndAdvance queues break/study in idle (or running) without double-counting completedToday', () => {
+  const settings = { studyMinutes: 25, breakMinutes: 7 };
+  const nowMs = new Date(2026, 11, 5, 15, 0, 0).getTime();
+
+  const ringingStudy = {
+    phase: 'study',
+    status: 'ringing',
+    phaseEndsAt: null,
+    remainingMsWhenPaused: 0,
+    completedToday: 2,
+    dayKey: '2026-12-05',
+  };
+
+  const breakIdle = stopAlarmAndAdvance(ringingStudy, settings, nowMs, false);
+  assert.equal(breakIdle.phase, 'break');
+  assert.equal(breakIdle.status, 'idle');
+  assert.equal(breakIdle.phaseEndsAt, null);
+  assert.equal(breakIdle.remainingMsWhenPaused, null);
+  assert.equal(breakIdle.completedToday, 2);
+  assert.equal(getRemainingMs(breakIdle, settings, nowMs), 7 * 60 * 1000);
+
+  const breakRunning = stopAlarmAndAdvance(ringingStudy, settings, nowMs, true);
+  assert.equal(breakRunning.phase, 'break');
+  assert.equal(breakRunning.status, 'running');
+  assert.equal(breakRunning.phaseEndsAt, nowMs + 7 * 60 * 1000);
+  assert.equal(breakRunning.completedToday, 2);
+
+  const ringingBreak = {
+    phase: 'break',
+    status: 'ringing',
+    phaseEndsAt: null,
+    remainingMsWhenPaused: 0,
+    completedToday: 2,
+    dayKey: '2026-12-05',
+  };
+  const studyIdle = stopAlarmAndAdvance(ringingBreak, settings, nowMs, false);
+  assert.equal(studyIdle.phase, 'study');
+  assert.equal(studyIdle.status, 'idle');
+  assert.equal(studyIdle.completedToday, 2);
 });

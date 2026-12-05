@@ -2,6 +2,7 @@
 
 import React from 'react';
 import {
+  BellRing,
   BookOpen,
   Coffee,
   Pause,
@@ -10,6 +11,8 @@ import {
   SkipForward,
   Sparkles,
   Timer,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { KnobSlider } from '@/components/Pomodoro/KnobSlider';
 import { usePomodoro } from '@/components/Pomodoro/PomodoroProvider';
@@ -23,6 +26,7 @@ export default function PomodoroPage() {
     studyMinutes,
     breakMinutes,
     completedToday,
+    isTestingAlarm,
     setStudyMinutes,
     setBreakMinutes,
     start,
@@ -30,6 +34,9 @@ export default function PomodoroPage() {
     resume,
     reset,
     skip,
+    stopAlarm,
+    stopAlarmAndStartNext,
+    toggleTestAlarm,
   } = usePomodoro();
 
   const totalPhaseMs =
@@ -45,6 +52,7 @@ export default function PomodoroPage() {
 
   const isEditingLocked = status !== 'idle';
   const isStudy = phase === 'study';
+  const isRinging = status === 'ringing';
 
   return (
     <div className="max-w-4xl mx-auto space-y-6 animate-fadeIn min-w-0">
@@ -71,10 +79,25 @@ export default function PomodoroPage() {
           </p>
         </div>
 
-        {/* Daily Stats Pill */}
-        <div className="inline-flex items-center gap-2 self-start sm:self-auto px-3.5 py-2 rounded-2xl bg-card border border-border text-xs font-bold text-fg shadow-sm shrink-0">
-          <Sparkles size={14} className="text-accent shrink-0" />
-          <span>Sessions completed today: {completedToday}</span>
+        {/* Daily Stats Pill + Alarm Sound Preview */}
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto shrink-0">
+          <button
+            type="button"
+            onClick={toggleTestAlarm}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl border text-xs font-bold transition-colors cursor-pointer ${
+              isTestingAlarm
+                ? 'bg-rose-600 text-white border-rose-500 animate-pulse'
+                : 'bg-card border-border text-fg hover:bg-card-hover'
+            }`}
+          >
+            {isTestingAlarm ? <VolumeX size={14} /> : <Volume2 size={14} className="text-accent" />}
+            <span>{isTestingAlarm ? 'Stop Preview' : 'Test Alarm'}</span>
+          </button>
+
+          <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-card border border-border text-xs font-bold text-fg shadow-sm">
+            <Sparkles size={14} className="text-accent shrink-0" />
+            <span>Sessions completed today: {completedToday}</span>
+          </div>
         </div>
       </div>
 
@@ -106,21 +129,33 @@ export default function PomodoroPage() {
               strokeDasharray={ringCircumference}
               strokeDashoffset={strokeDashoffset}
               className={`${
-                isStudy
-                  ? 'stroke-accent'
-                  : 'stroke-emerald-500'
+                isRinging
+                  ? 'stroke-rose-500 animate-pulse'
+                  : isStudy
+                    ? 'stroke-accent'
+                    : 'stroke-emerald-500'
               } transition-[stroke-dashoffset] duration-300 ease-linear`}
             />
           </svg>
 
           <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-4">
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-widest text-muted">
-              <Timer size={12} className="text-accent" />
-              {status === 'running'
-                ? 'In Progress'
-                : status === 'paused'
-                  ? 'Paused'
-                  : 'Ready'}
+            <span
+              className={`inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-widest ${
+                isRinging ? 'text-rose-500 animate-pulse' : 'text-muted'
+              }`}
+            >
+              {isRinging ? (
+                <BellRing size={13} className="text-rose-500" />
+              ) : (
+                <Timer size={12} className="text-accent" />
+              )}
+              {isRinging
+                ? 'Alarm Ringing!'
+                : status === 'running'
+                  ? 'In Progress'
+                  : status === 'paused'
+                    ? 'Paused'
+                    : 'Ready'}
             </span>
             <span
               className="mt-1.5 text-4xl sm:text-5xl font-black tabular-nums tracking-tight text-fg"
@@ -129,15 +164,41 @@ export default function PomodoroPage() {
               {formatMMSS(remainingMs)}
             </span>
             <span className="mt-1.5 text-xs font-semibold text-muted">
-              {isStudy
-                ? `${studyMinutes} min focus`
-                : `${breakMinutes} min break`}
+              {isRinging
+                ? isStudy
+                  ? 'Study complete! Ready for break?'
+                  : 'Break finished! Ready to study?'
+                : isStudy
+                  ? `${studyMinutes} min focus`
+                  : `${breakMinutes} min break`}
             </span>
           </div>
         </div>
 
         {/* Transport Controls */}
         <div className="flex flex-wrap items-center justify-center gap-2.5 w-full">
+          {isRinging && (
+            <>
+              <button
+                type="button"
+                onClick={stopAlarm}
+                className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white font-black text-sm shadow-lg transition-colors cursor-pointer"
+              >
+                <BellRing size={16} />
+                <span>Stop Alarm</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={stopAlarmAndStartNext}
+                className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-accent text-accent-fg font-extrabold text-sm shadow-glow hover:opacity-95 transition-opacity cursor-pointer"
+              >
+                <Play size={16} fill="currentColor" />
+                <span>{isStudy ? 'Stop & Start Break' : 'Stop & Start Study'}</span>
+              </button>
+            </>
+          )}
+
           {status === 'idle' && (
             <button
               type="button"
@@ -145,7 +206,7 @@ export default function PomodoroPage() {
               className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-accent text-accent-fg font-extrabold text-sm shadow-glow hover:opacity-95 transition-opacity cursor-pointer"
             >
               <Play size={16} fill="currentColor" />
-              <span>Start</span>
+              <span>{isStudy ? 'Start Study' : 'Start Break'}</span>
             </button>
           )}
 

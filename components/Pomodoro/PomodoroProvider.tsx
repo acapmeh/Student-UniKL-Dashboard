@@ -14,6 +14,7 @@ import {
   clampMinutes,
   createDefaultPomodoroState,
   DEFAULT_POMODORO_SETTINGS,
+  enterRingingState,
   getLocalDayKey,
   getPhaseDurationMs,
   getRemainingMs,
@@ -21,17 +22,24 @@ import {
   PomodoroSettings,
   PomodoroState,
   rollDailyStats,
+  stopAlarmAndAdvance,
 } from '@/lib/pomodoroHelper';
+import {
+  startRadarAlarmLoop,
+  stopRadarAlarmLoop,
+  unlockRadarAudio,
+} from '@/lib/radarAlarm';
 import { deliverBrowserNotification } from '@/lib/notificationHelper';
 import { storage, STORAGE_KEYS } from '@/lib/storage';
 
 export interface PomodoroContextValue {
   phase: PomodoroPhase;
-  status: 'idle' | 'running' | 'paused';
+  status: PomodoroState['status'];
   remainingMs: number;
   studyMinutes: number;
   breakMinutes: number;
   completedToday: number;
+  isTestingAlarm: boolean;
   setStudyMinutes: (minutes: number) => void;
   setBreakMinutes: (minutes: number) => void;
   start: () => void;
@@ -39,6 +47,9 @@ export interface PomodoroContextValue {
   resume: () => void;
   reset: () => void;
   skip: () => void;
+  stopAlarm: () => void;
+  stopAlarmAndStartNext: () => void;
+  toggleTestAlarm: () => void;
 }
 
 const DEFAULT_POMODORO_VALUE: PomodoroContextValue = {
@@ -48,6 +59,7 @@ const DEFAULT_POMODORO_VALUE: PomodoroContextValue = {
   studyMinutes: DEFAULT_POMODORO_SETTINGS.studyMinutes,
   breakMinutes: DEFAULT_POMODORO_SETTINGS.breakMinutes,
   completedToday: 0,
+  isTestingAlarm: false,
   setStudyMinutes: () => {},
   setBreakMinutes: () => {},
   start: () => {},
@@ -55,6 +67,9 @@ const DEFAULT_POMODORO_VALUE: PomodoroContextValue = {
   resume: () => {},
   reset: () => {},
   skip: () => {},
+  stopAlarm: () => {},
+  stopAlarmAndStartNext: () => {},
+  toggleTestAlarm: () => {},
 };
 
 const PomodoroContext = createContext<PomodoroContextValue>(DEFAULT_POMODORO_VALUE);
@@ -78,7 +93,9 @@ function sanitizeState(raw: unknown, now: Date): PomodoroState {
   const obj = raw as Partial<PomodoroState>;
   const phase: PomodoroPhase = obj.phase === 'break' ? 'break' : 'study';
   const status: PomodoroState['status'] =
-    obj.status === 'running' || obj.status === 'paused' ? obj.status : 'idle';
+    obj.status === 'running' || obj.status === 'paused' || obj.status === 'ringing'
+      ? obj.status
+      : 'idle';
   const phaseEndsAt =
     typeof obj.phaseEndsAt === 'number' && Number.isFinite(obj.phaseEndsAt)
       ? obj.phaseEndsAt
@@ -105,48 +122,6 @@ function sanitizeState(raw: unknown, now: Date): PomodoroState {
   return rollDailyStats(normalized, now);
 }
 
-function playPhaseChime(): void {
-  try {
-    if (typeof window === 'undefined') return;
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-
-    const ctx = new AudioCtx();
-    const now = ctx.currentTime;
-
-    const scheduleTone = (freq: number, startOffset: number, duration: number) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, now + startOffset);
-
-      gain.gain.setValueAtTime(0.0001, now + startOffset);
-      gain.gain.linearRampToValueAtTime(0.16, now + startOffset + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + startOffset + duration);
-
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now + startOffset);
-      osc.stop(now + startOffset + duration + 0.02);
-    };
-
-    scheduleTone(523.25, 0, 0.32); // C5
-    scheduleTone(659.25, 0.16, 0.45); // E5
-
-    window.setTimeout(() => {
-      try {
-        void ctx.close();
-      } catch {
-        // Ignore close error
-      }
-    }, 1000);
-  } catch {
-    // Web Audio API unavailable or blocked by autoplay policy
-  }
-}
-
 async function sendPhaseNotification(
   completedPhase: PomodoroPhase,
   settings: PomodoroSettings,
@@ -168,8 +143,8 @@ async function sendPhaseNotification(
       completedPhase === 'study' ? 'Study session complete!' : 'Break time is over!';
     const body =
       completedPhase === 'study'
-        ? `Great focus! Time for a ${settings.breakMinutes}-minute break.`
-        : `Ready for another ${settings.studyMinutes}-minute study session?`;
+        ? `Time is up! Stop the alarm and start your ${settings.breakMinutes}-minute break when ready.`
+        : `Break is over! Stop the alarm when ready for your next ${settings.studyMinutes}-minute study session.`;
 
     await deliverBrowserNotification(
       {
@@ -203,6 +178,7 @@ export function PomodoroProvider({ children }: { children: React.ReactNode }) {
   }));
   const [nowMs, setNowMs] = useState<number>(() => 0);
   const [hydrated, setHydrated] = useState(false);
+  const [isTestingAlarm, setIsTestingAlarm] = useState(false);
 
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
@@ -276,9 +252,8 @@ export function PomodoroProvider({ children }: { children: React.ReactNode }) {
       ) {
         lastCompletedEndRef.current = currentState.phaseEndsAt;
         const completedPhase = currentState.phase;
-        const nextState = advancePhase(currentState, currentSettings, currentMs, true);
-        persistState(nextState);
-        playPhaseChime();
+        const ringingState = enterRingingState(currentState, currentMs);
+        persistState(ringingState);
         void sendPhaseNotification(completedPhase, currentSettings, currentMs);
       }
     };
@@ -297,6 +272,21 @@ export function PomodoroProvider({ children }: { children: React.ReactNode }) {
       document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [hydrated, state.status, persistState]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    if (state.status === 'ringing' || isTestingAlarm) {
+      startRadarAlarmLoop();
+    } else {
+      stopRadarAlarmLoop();
+    }
+  }, [hydrated, state.status, isTestingAlarm]);
+
+  useEffect(() => {
+    return () => {
+      stopRadarAlarmLoop();
+    };
+  }, []);
 
   const setStudyMinutes = useCallback(
     (minutes: number) => {
@@ -317,6 +307,8 @@ export function PomodoroProvider({ children }: { children: React.ReactNode }) {
   );
 
   const start = useCallback(() => {
+    unlockRadarAudio();
+    setIsTestingAlarm(false);
     const now = new Date();
     const currentMs = now.getTime();
     const rolled = rollDailyStats(stateRef.current, now);
@@ -346,6 +338,8 @@ export function PomodoroProvider({ children }: { children: React.ReactNode }) {
   }, [persistState]);
 
   const resume = useCallback(() => {
+    unlockRadarAudio();
+    setIsTestingAlarm(false);
     const now = new Date();
     const currentMs = now.getTime();
     const currentState = rollDailyStats(stateRef.current, now);
@@ -363,6 +357,8 @@ export function PomodoroProvider({ children }: { children: React.ReactNode }) {
   }, [persistState]);
 
   const reset = useCallback(() => {
+    setIsTestingAlarm(false);
+    stopRadarAlarmLoop();
     const now = new Date();
     const rolled = rollDailyStats(stateRef.current, now);
     lastCompletedEndRef.current = null;
@@ -376,6 +372,8 @@ export function PomodoroProvider({ children }: { children: React.ReactNode }) {
   }, [persistState]);
 
   const skip = useCallback(() => {
+    setIsTestingAlarm(false);
+    stopRadarAlarmLoop();
     const now = new Date();
     const rolled = rollDailyStats(stateRef.current, now);
     const nextPhase: PomodoroPhase = rolled.phase === 'study' ? 'break' : 'study';
@@ -390,6 +388,41 @@ export function PomodoroProvider({ children }: { children: React.ReactNode }) {
     });
   }, [persistState]);
 
+  const stopAlarm = useCallback(() => {
+    setIsTestingAlarm(false);
+    stopRadarAlarmLoop();
+    const nowMsValue = Date.now();
+    setNowMs(nowMsValue);
+    if (stateRef.current.status === 'ringing') {
+      const next = stopAlarmAndAdvance(stateRef.current, settingsRef.current, nowMsValue, false);
+      persistState(next);
+    }
+  }, [persistState]);
+
+  const stopAlarmAndStartNext = useCallback(() => {
+    unlockRadarAudio();
+    setIsTestingAlarm(false);
+    stopRadarAlarmLoop();
+    const nowMsValue = Date.now();
+    setNowMs(nowMsValue);
+    if (stateRef.current.status === 'ringing') {
+      const next = stopAlarmAndAdvance(stateRef.current, settingsRef.current, nowMsValue, true);
+      persistState(next);
+    }
+  }, [persistState]);
+
+  const toggleTestAlarm = useCallback(() => {
+    setIsTestingAlarm((prev) => {
+      const next = !prev;
+      if (next) {
+        unlockRadarAudio();
+      } else {
+        stopRadarAlarmLoop();
+      }
+      return next;
+    });
+  }, []);
+
   const remainingMs = useMemo(() => {
     return getRemainingMs(state, settings, nowMs);
   }, [state, settings, nowMs]);
@@ -402,6 +435,7 @@ export function PomodoroProvider({ children }: { children: React.ReactNode }) {
       studyMinutes: settings.studyMinutes,
       breakMinutes: settings.breakMinutes,
       completedToday: state.completedToday,
+      isTestingAlarm,
       setStudyMinutes,
       setBreakMinutes,
       start,
@@ -409,6 +443,9 @@ export function PomodoroProvider({ children }: { children: React.ReactNode }) {
       resume,
       reset,
       skip,
+      stopAlarm,
+      stopAlarmAndStartNext,
+      toggleTestAlarm,
     }),
     [
       state.phase,
@@ -417,6 +454,7 @@ export function PomodoroProvider({ children }: { children: React.ReactNode }) {
       remainingMs,
       settings.studyMinutes,
       settings.breakMinutes,
+      isTestingAlarm,
       setStudyMinutes,
       setBreakMinutes,
       start,
@@ -424,6 +462,9 @@ export function PomodoroProvider({ children }: { children: React.ReactNode }) {
       resume,
       reset,
       skip,
+      stopAlarm,
+      stopAlarmAndStartNext,
+      toggleTestAlarm,
     ]
   );
 

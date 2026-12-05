@@ -12,7 +12,7 @@ export interface PomodoroSettings {
 
 export interface PomodoroState {
   phase: PomodoroPhase;
-  status: 'idle' | 'running' | 'paused';
+  status: 'idle' | 'running' | 'paused' | 'ringing';
   phaseEndsAt: number | null;
   remainingMsWhenPaused: number | null;
   completedToday: number;
@@ -101,6 +101,9 @@ export function getRemainingMs(
   nowMs: number
 ): number {
   const fullDurationMs = getPhaseDurationMs(state.phase, settings);
+  if (state.status === 'ringing') {
+    return 0;
+  }
   if (state.status === 'idle') {
     return fullDurationMs;
   }
@@ -157,6 +160,55 @@ export function advancePhase(
     phaseEndsAt: null,
     remainingMsWhenPaused: null,
     completedToday: nextCompletedToday,
+    dayKey: rolled.dayKey,
+  };
+}
+
+export function enterRingingState(
+  state: PomodoroState,
+  nowMs: number
+): PomodoroState {
+  const rolled = rollDailyStats(state, new Date(nowMs));
+  const nextCompletedToday =
+    rolled.phase === 'study' ? rolled.completedToday + 1 : rolled.completedToday;
+
+  return {
+    phase: rolled.phase,
+    status: 'ringing',
+    phaseEndsAt: null,
+    remainingMsWhenPaused: 0,
+    completedToday: nextCompletedToday,
+    dayKey: rolled.dayKey,
+  };
+}
+
+export function stopAlarmAndAdvance(
+  state: PomodoroState,
+  settings: PomodoroSettings,
+  nowMs: number,
+  startNext = false
+): PomodoroState {
+  const rolled = rollDailyStats(state, new Date(nowMs));
+  const nextPhase: PomodoroPhase = rolled.phase === 'study' ? 'break' : 'study';
+  const nextDurationMs = getPhaseDurationMs(nextPhase, settings);
+
+  if (startNext) {
+    return {
+      phase: nextPhase,
+      status: 'running',
+      phaseEndsAt: nowMs + nextDurationMs,
+      remainingMsWhenPaused: null,
+      completedToday: rolled.completedToday,
+      dayKey: rolled.dayKey,
+    };
+  }
+
+  return {
+    phase: nextPhase,
+    status: 'idle',
+    phaseEndsAt: null,
+    remainingMsWhenPaused: null,
+    completedToday: rolled.completedToday,
     dayKey: rolled.dayKey,
   };
 }

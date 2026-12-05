@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { CalendarDays, ExternalLink, Timer, Video } from 'lucide-react';
+import { BellRing, CalendarDays, ExternalLink, Timer, Video } from 'lucide-react';
 import { getNextOrLiveClass } from '@/lib/dashboardHelper';
 import { DEFAULT_PROFILE, DEFAULT_TIMETABLE, STORAGE_KEYS, storage } from '@/lib/storage';
 import { ClassEntry, Profile } from '@/lib/types';
@@ -46,12 +46,31 @@ export function NextClassTopBar({
   }, [fallbackLabel]);
 
   const nextClass = getNextOrLiveClass(classes, now);
-  const { phase, status, remainingMs } = usePomodoro();
-  const isPomodoroActive = status === 'running' || status === 'paused';
+  const { phase, status, remainingMs, stopAlarm } = usePomodoro();
+  const isPomodoroRinging = status === 'ringing';
+  const isPomodoroActive = status === 'running' || status === 'paused' || isPomodoroRinging;
   const pomodoroLabel = `${phase === 'study' ? 'Study' : 'Break'} ${formatMMSS(remainingMs)}`;
 
   const renderPomodoroPill = (compact: boolean) => {
     if (!isPomodoroActive) return null;
+    if (isPomodoroRinging) {
+      return (
+        <button
+          type="button"
+          onClick={stopAlarm}
+          className={`inline-flex items-center gap-1.5 rounded-full font-extrabold border bg-rose-600 text-white border-rose-500 hover:bg-rose-500 animate-pulse transition-colors cursor-pointer min-w-0 ${
+            compact
+              ? 'px-2.5 py-1 text-[11px] max-w-[165px] sm:max-w-none'
+              : 'px-3 py-1.5 text-xs shrink-0'
+          }`}
+          title="Stop Pomodoro Alarm"
+          aria-label="Stop Pomodoro Alarm"
+        >
+          <BellRing size={compact ? 12 : 13} className="shrink-0" />
+          <span className="truncate">Stop Alarm</span>
+        </button>
+      );
+    }
     const isRunning = status === 'running';
     return (
       <Link
