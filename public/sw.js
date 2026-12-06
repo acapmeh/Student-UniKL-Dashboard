@@ -7,6 +7,8 @@ const CORE_ROUTES = [
   '/',
   '/timetable/',
   '/tasks/',
+  '/calendar/',
+  '/pomodoro/',
   '/results/',
   '/achievements/',
   '/settings/',
@@ -16,6 +18,8 @@ const SECONDARY_ASSETS = [
   '/index.txt',
   '/timetable/index.txt',
   '/tasks/index.txt',
+  '/calendar/index.txt',
+  '/pomodoro/index.txt',
   '/results/index.txt',
   '/achievements/index.txt',
   '/settings/index.txt',
@@ -237,6 +241,7 @@ self.addEventListener('fetch', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
+  const action = event.action || '';
   const targetUrl =
     (event.notification && event.notification.data && event.notification.data.url) || '/';
 
@@ -247,11 +252,33 @@ self.addEventListener('notificationclick', (event) => {
         includeUncontrolled: true,
       });
 
+      if (action === 'pause') {
+        if (windowClients.length > 0) {
+          for (const client of windowClients) {
+            client.postMessage({ type: 'POMODORO_ACTION', action: 'pause' });
+          }
+          return;
+        }
+        if (self.clients.openWindow) {
+          await self.clients.openWindow('/pomodoro/?action=pause');
+        }
+        return;
+      }
+
+      const normalizedTarget = normalizeNavigationRoute(targetUrl);
+
       for (const client of windowClients) {
         if ('focus' in client) {
           await client.focus();
-          if ('navigate' in client && targetUrl) {
-            await client.navigate(targetUrl);
+          try {
+            const clientRoute = normalizeNavigationRoute(new URL(client.url).pathname);
+            if ('navigate' in client && targetUrl && clientRoute !== normalizedTarget) {
+              await client.navigate(targetUrl);
+            }
+          } catch {
+            if ('navigate' in client && targetUrl) {
+              await client.navigate(targetUrl);
+            }
           }
           return;
         }

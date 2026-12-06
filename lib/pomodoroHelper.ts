@@ -222,3 +222,55 @@ export function formatMMSS(ms: number): string {
   const seconds = totalSeconds % 60;
   return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 }
+
+export const POMODORO_ACTIVE_NOTIFICATION_TAG = 'pomodoro-active';
+export const POMODORO_RINGING_NOTIFICATION_TAG = 'pomodoro-ringing';
+
+export interface PomodoroNotificationAction {
+  action: 'pause' | 'open';
+  title: string;
+}
+
+export interface ActivePomodoroNotificationPayload {
+  title: string;
+  body: string;
+  tag: string;
+  route: '/pomodoro/';
+  silent: boolean;
+  requireInteraction: boolean;
+  actions: PomodoroNotificationAction[];
+}
+
+export function formatClockTime12h(date: Date): string {
+  const hours24 = date.getHours();
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  const period = hours24 >= 12 ? 'PM' : 'AM';
+  const hours12 = hours24 % 12 === 0 ? 12 : hours24 % 12;
+  return `${hours12}:${minutes} ${period}`;
+}
+
+export function buildActivePomodoroNotification(
+  phase: PomodoroPhase,
+  phaseEndsAt: number,
+  totalMinutes: number
+): ActivePomodoroNotificationPayload {
+  const endDate = new Date(phaseEndsAt);
+  const endLabel = Number.isFinite(endDate.getTime()) ? formatClockTime12h(endDate) : '';
+  const safeMinutes = Math.max(1, Math.round(Number.isFinite(totalMinutes) ? totalMinutes : 1));
+  const phaseTitle = phase === 'study' ? 'Study in progress' : 'Break in progress';
+  const durationLabel = phase === 'study' ? `${safeMinutes} min focus` : `${safeMinutes} min break`;
+  const body = endLabel ? `Ends at ${endLabel} · ${durationLabel}` : durationLabel;
+
+  return {
+    title: `Pomodoro Time · ${phaseTitle}`,
+    body,
+    tag: POMODORO_ACTIVE_NOTIFICATION_TAG,
+    route: '/pomodoro/',
+    silent: true,
+    requireInteraction: false,
+    actions: [
+      { action: 'pause', title: 'Pause' },
+      { action: 'open', title: 'Open Timer' },
+    ],
+  };
+}

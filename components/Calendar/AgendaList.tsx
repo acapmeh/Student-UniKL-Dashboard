@@ -1,11 +1,13 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
-import { CalendarPlus, Edit2, ExternalLink, Lock, Plus, Trash2 } from 'lucide-react';
+import { CalendarPlus, Download, Edit2, ExternalLink, Lock, Plus, Trash2 } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import type { AgendaItem } from '@/lib/calendarHelper';
+import type { IcsCalendarItem } from '@/lib/icsHelper';
 import type { CalendarEvent } from '@/lib/types';
+import { downloadSingleItemIcs, getGoogleCalendarItemUrl } from './calendarExportClient';
 
 interface AgendaListProps {
   selectedDate: string;
@@ -34,6 +36,19 @@ function getSourceBadgeLabel(item: AgendaItem): string {
   return item.event?.type || 'Event';
 }
 
+function toIcsCalendarItem(item: AgendaItem): IcsCalendarItem | null {
+  if (item.source === 'event' && item.event) {
+    return { kind: 'event', event: item.event };
+  }
+  if (item.source === 'task' && item.task) {
+    return { kind: 'task', task: item.task };
+  }
+  if (item.source === 'exam' && item.exam) {
+    return { kind: 'exam', exam: item.exam };
+  }
+  return null;
+}
+
 export function AgendaList({
   selectedDate,
   isToday,
@@ -43,6 +58,7 @@ export function AgendaList({
   onDeleteEvent,
 }: AgendaListProps) {
   const prefersReducedMotion = useReducedMotion();
+  const [expandedSyncId, setExpandedSyncId] = useState<string | null>(null);
 
   return (
     <section className="rounded-3xl bg-card border border-border p-4 sm:p-6 shadow-card min-w-0 flex flex-col">
@@ -167,29 +183,76 @@ export function AgendaList({
                       </Link>
                     </div>
                   )}
+
+                  {expandedSyncId === item.id && (() => {
+                    const icsItem = toIcsCalendarItem(item);
+                    if (!icsItem) return null;
+                    return (
+                      <div className="pt-2 flex flex-wrap items-center gap-2">
+                        <a
+                          href={getGoogleCalendarItemUrl(icsItem)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-accent text-accent-fg text-[11px] font-extrabold hover:opacity-95 transition-opacity"
+                        >
+                          <ExternalLink size={12} />
+                          <span>Google Calendar</span>
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => downloadSingleItemIcs(icsItem)}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-card hover:bg-card-hover border border-border text-fg text-[11px] font-bold transition-colors cursor-pointer"
+                        >
+                          <Download size={12} className="text-accent" />
+                          <span>Apple / .ics</span>
+                        </button>
+                      </div>
+                    );
+                  })()}
                 </div>
 
-                {/* Own Event Actions */}
-                {!item.readOnly && item.event && (
-                  <div className="flex items-start gap-1 shrink-0">
+                {/* Quick-add & Own Event Actions */}
+                <div className="flex items-start gap-1 shrink-0">
+                  {toIcsCalendarItem(item) && (
                     <button
                       type="button"
-                      onClick={() => onEditEvent(item.event!)}
-                      aria-label={`Edit ${item.title}`}
-                      className="p-2 rounded-xl text-muted hover:text-fg hover:bg-card-hover transition-colors cursor-pointer"
+                      onClick={() =>
+                        setExpandedSyncId((prev) => (prev === item.id ? null : item.id))
+                      }
+                      aria-expanded={expandedSyncId === item.id}
+                      aria-label={`Add ${item.title} to phone calendar`}
+                      title="Add to Phone Calendar"
+                      className={`p-2 rounded-xl transition-colors cursor-pointer ${
+                        expandedSyncId === item.id
+                          ? 'bg-accent/15 text-accent'
+                          : 'text-muted hover:text-accent hover:bg-card-hover'
+                      }`}
                     >
-                      <Edit2 size={15} />
+                      <CalendarPlus size={15} />
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteEvent(item.event!)}
-                      aria-label={`Delete ${item.title}`}
-                      className="p-2 rounded-xl text-muted hover:text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer"
-                    >
-                      <Trash2 size={15} />
-                    </button>
-                  </div>
-                )}
+                  )}
+
+                  {!item.readOnly && item.event && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => onEditEvent(item.event!)}
+                        aria-label={`Edit ${item.title}`}
+                        className="p-2 rounded-xl text-muted hover:text-fg hover:bg-card-hover transition-colors cursor-pointer"
+                      >
+                        <Edit2 size={15} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteEvent(item.event!)}
+                        aria-label={`Delete ${item.title}`}
+                        className="p-2 rounded-xl text-muted hover:text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </>
+                  )}
+                </div>
               </motion.article>
             ))}
           </AnimatePresence>

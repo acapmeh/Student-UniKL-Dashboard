@@ -11,6 +11,7 @@ import React, {
 } from 'react';
 import {
   advancePhase,
+  buildActivePomodoroNotification,
   clampMinutes,
   createDefaultPomodoroState,
   DEFAULT_POMODORO_SETTINGS,
@@ -18,6 +19,8 @@ import {
   getLocalDayKey,
   getPhaseDurationMs,
   getRemainingMs,
+  POMODORO_ACTIVE_NOTIFICATION_TAG,
+  POMODORO_RINGING_NOTIFICATION_TAG,
   PomodoroPhase,
   PomodoroSettings,
   PomodoroState,
@@ -29,7 +32,13 @@ import {
   stopRadarAlarmLoop,
   unlockRadarAudio,
 } from '@/lib/radarAlarm';
-import { deliverBrowserNotification } from '@/lib/notificationHelper';
+import {
+  clearTaggedNotifications,
+  deliverBrowserNotification,
+  ensureNotificationPermission,
+  showActivePomodoroNotification,
+  SwNotificationHost,
+} from '@/lib/notificationHelper';
 import { storage, STORAGE_KEYS } from '@/lib/storage';
 
 export interface PomodoroContextValue {
@@ -40,6 +49,8 @@ export interface PomodoroContextValue {
   breakMinutes: number;
   completedToday: number;
   isTestingAlarm: boolean;
+  notificationPermission: NotificationPermission | 'unsupported';
+  enableNotifications: () => Promise<NotificationPermission | 'unsupported'>;
   setStudyMinutes: (minutes: number) => void;
   setBreakMinutes: (minutes: number) => void;
   start: () => void;
@@ -60,6 +71,8 @@ const DEFAULT_POMODORO_VALUE: PomodoroContextValue = {
   breakMinutes: DEFAULT_POMODORO_SETTINGS.breakMinutes,
   completedToday: 0,
   isTestingAlarm: false,
+  notificationPermission: 'unsupported',
+  enableNotifications: async () => 'unsupported',
   setStudyMinutes: () => {},
   setBreakMinutes: () => {},
   start: () => {},
@@ -122,6 +135,27 @@ function sanitizeState(raw: unknown, now: Date): PomodoroState {
   return rollDailyStats(normalized, now);
 }
 
+async function getSwRegistration(): Promise<SwNotificationHost | null> {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
+    return null;
+  }
+  try {
+    if (typeof navigator.serviceWorker.getRegistration === 'function') {
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (reg) {
+        return reg as unknown as SwNotificationHost;
+      }
+    }
+    const readyReg = await Promise.race([
+      navigator.serviceWorker.ready,
+      new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 600)),
+    ]);
+    return (readyReg as unknown as SwNotificationHost) || null;
+  } catch {
+    return null;
+  }
+}
+
 async function sendPhaseNotification(
   completedPhase: PomodoroPhase,
   settings: PomodoroSettings,
@@ -130,14 +164,9 @@ async function sendPhaseNotification(
   try {
     if (typeof window === 'undefined') return;
     const notificationApi = 'Notification' in window ? window.Notification : null;
-    let swRegistration = null;
-    if (
-      typeof navigator !== 'undefined' &&
-      'serviceWorker' in navigator &&
-      typeof navigator.serviceWorker.getRegistration === 'function'
-    ) {
-      swRegistration = await navigator.serviceWorker.getRegistration();
-    }
+    const swRegistration = await getSwRegistration();
+
+    await clearTaggedNotifications(swRegistration, POMODORO_ACTIVE_NOTIFICATION_TAG);
 
     const title =
       completedPhase === 'study' ? 'Study session complete!' : 'Break time is over!';
@@ -149,17 +178,22 @@ async function sendPhaseNotification(
     await deliverBrowserNotification(
       {
         id: 'pomodoro-' + nowMs,
-        dedupeKey: 'pomodoro-' + nowMs,
+        dedupeKey: POMODORO_RINGING_NOTIFICATION_TAG,
         kind: 'pomodoro_phase',
         category: 'pomodoro',
         title,
         body,
         route: '/pomodoro/',
-        priority: 'info',
+        priority: 'urgent',
         timestamp: nowMs,
       },
       swRegistration,
-      notificationApi
+      notificationApi,
+      {
+        tagOverride: POMODORO_RINGING_NOTIFICATION_TAG,
+        requireInteraction: true,
+        renotify: true,
+      }
     );
   } catch {
     // Notification delivery is best-effort
@@ -179,12 +213,84 @@ export function PomodoroProvider({ children }: { children: React.ReactNode }) {
   const [nowMs, setNowMs] = useState<number>(() => 0);
   const [hydrated, setHydrated] = useState(false);
   const [isTestingAlarm, setIsTestingAlarm] = useState(false);
+  const [notificationPermission, setNotificationPermission] = useState<
+    NotificationPermission | 'unsupported'
+  >('unsupported');
 
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   const stateRef = useRef(state);
   stateRef.current = state;
   const lastCompletedEndRef = useRef<number | null>(null);
+
+  const syncActiveNotification = useCallback(
+    async (
+      phase: PomodoroPhase,
+      phaseEndsAt: number,
+      totalMinutes: number,
+      requestIfDefault: boolean
+    ) => {
+      try {
+        if (typeof window === 'undefined') return;
+        const notificationApi = 'Notification' in window ? window.Notification : null;
+        if (!notificationApi) {
+          setNotificationPermission('unsupported');
+          return;
+        }
+        const permission = requestIfDefault
+          ? await ensureNotificationPermission(notificationApi)
+          : notificationApi.permission;
+        setNotificationPermission(permission);
+        if (permission !== 'granted') return;
+
+        const swRegistration = await getSwRegistration();
+        const payload = buildActivePomodoroNotification(phase, phaseEndsAt, totalMinutes);
+        await showActivePomodoroNotification(payload, swRegistration, notificationApi);
+      } catch {
+        // Notification delivery is best-effort
+      }
+    },
+    []
+  );
+
+  const clearActiveNotification = useCallback(async () => {
+    const swRegistration = await getSwRegistration();
+    await clearTaggedNotifications(swRegistration, POMODORO_ACTIVE_NOTIFICATION_TAG);
+  }, []);
+
+  const clearRingingNotification = useCallback(async () => {
+    const swRegistration = await getSwRegistration();
+    await clearTaggedNotifications(swRegistration, POMODORO_RINGING_NOTIFICATION_TAG);
+  }, []);
+
+  const enableNotifications = useCallback(async (): Promise<
+    NotificationPermission | 'unsupported'
+  > => {
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      setNotificationPermission('unsupported');
+      return 'unsupported';
+    }
+    const result = await ensureNotificationPermission(window.Notification);
+    setNotificationPermission(result);
+    if (
+      result === 'granted' &&
+      stateRef.current.status === 'running' &&
+      stateRef.current.phaseEndsAt !== null
+    ) {
+      const currentSettings = settingsRef.current;
+      const totalMins =
+        stateRef.current.phase === 'study'
+          ? currentSettings.studyMinutes
+          : currentSettings.breakMinutes;
+      void syncActiveNotification(
+        stateRef.current.phase,
+        stateRef.current.phaseEndsAt,
+        totalMins,
+        false
+      );
+    }
+    return result;
+  }, [syncActiveNotification]);
 
   useEffect(() => {
     const now = new Date();
@@ -212,11 +318,30 @@ export function PomodoroProvider({ children }: { children: React.ReactNode }) {
       storage.set(STORAGE_KEYS.POMODORO_STATE, loadedState);
     }
 
+    if (typeof window !== 'undefined' && 'Notification' in window) {
+      setNotificationPermission(window.Notification.permission);
+    } else {
+      setNotificationPermission('unsupported');
+    }
+
     setSettings(loadedSettings);
     setState(loadedState);
     setNowMs(currentMs);
     setHydrated(true);
-  }, []);
+
+    if (loadedState.status === 'running' && loadedState.phaseEndsAt !== null) {
+      const phaseMinutes =
+        loadedState.phase === 'study'
+          ? loadedSettings.studyMinutes
+          : loadedSettings.breakMinutes;
+      void syncActiveNotification(
+        loadedState.phase,
+        loadedState.phaseEndsAt,
+        phaseMinutes,
+        false
+      );
+    }
+  }, [syncActiveNotification]);
 
   const persistState = useCallback((next: PomodoroState) => {
     setState(next);
@@ -313,15 +438,22 @@ export function PomodoroProvider({ children }: { children: React.ReactNode }) {
     const currentMs = now.getTime();
     const rolled = rollDailyStats(stateRef.current, now);
     const durationMs = getPhaseDurationMs(rolled.phase, settingsRef.current);
+    const nextEndsAt = currentMs + durationMs;
+    const phaseMinutes =
+      rolled.phase === 'study'
+        ? settingsRef.current.studyMinutes
+        : settingsRef.current.breakMinutes;
     lastCompletedEndRef.current = null;
     setNowMs(currentMs);
     persistState({
       ...rolled,
       status: 'running',
-      phaseEndsAt: currentMs + durationMs,
+      phaseEndsAt: nextEndsAt,
       remainingMsWhenPaused: null,
     });
-  }, [persistState]);
+    void clearRingingNotification();
+    void syncActiveNotification(rolled.phase, nextEndsAt, phaseMinutes, true);
+  }, [persistState, clearRingingNotification, syncActiveNotification]);
 
   const pause = useCallback(() => {
     const currentState = stateRef.current;
@@ -335,7 +467,8 @@ export function PomodoroProvider({ children }: { children: React.ReactNode }) {
       phaseEndsAt: null,
       remainingMsWhenPaused: remaining,
     });
-  }, [persistState]);
+    void clearActiveNotification();
+  }, [persistState, clearActiveNotification]);
 
   const resume = useCallback(() => {
     unlockRadarAudio();
@@ -346,15 +479,21 @@ export function PomodoroProvider({ children }: { children: React.ReactNode }) {
     if (currentState.status !== 'paused') return;
     const remaining = getRemainingMs(currentState, settingsRef.current, currentMs);
     const duration = remaining > 0 ? remaining : getPhaseDurationMs(currentState.phase, settingsRef.current);
+    const nextEndsAt = currentMs + duration;
+    const phaseMinutes =
+      currentState.phase === 'study'
+        ? settingsRef.current.studyMinutes
+        : settingsRef.current.breakMinutes;
     lastCompletedEndRef.current = null;
     setNowMs(currentMs);
     persistState({
       ...currentState,
       status: 'running',
-      phaseEndsAt: currentMs + duration,
+      phaseEndsAt: nextEndsAt,
       remainingMsWhenPaused: null,
     });
-  }, [persistState]);
+    void syncActiveNotification(currentState.phase, nextEndsAt, phaseMinutes, true);
+  }, [persistState, syncActiveNotification]);
 
   const reset = useCallback(() => {
     setIsTestingAlarm(false);
@@ -369,7 +508,9 @@ export function PomodoroProvider({ children }: { children: React.ReactNode }) {
       phaseEndsAt: null,
       remainingMsWhenPaused: null,
     });
-  }, [persistState]);
+    void clearActiveNotification();
+    void clearRingingNotification();
+  }, [persistState, clearActiveNotification, clearRingingNotification]);
 
   const skip = useCallback(() => {
     setIsTestingAlarm(false);
@@ -386,7 +527,9 @@ export function PomodoroProvider({ children }: { children: React.ReactNode }) {
       phaseEndsAt: null,
       remainingMsWhenPaused: null,
     });
-  }, [persistState]);
+    void clearActiveNotification();
+    void clearRingingNotification();
+  }, [persistState, clearActiveNotification, clearRingingNotification]);
 
   const stopAlarm = useCallback(() => {
     setIsTestingAlarm(false);
@@ -397,7 +540,8 @@ export function PomodoroProvider({ children }: { children: React.ReactNode }) {
       const next = stopAlarmAndAdvance(stateRef.current, settingsRef.current, nowMsValue, false);
       persistState(next);
     }
-  }, [persistState]);
+    void clearRingingNotification();
+  }, [persistState, clearRingingNotification]);
 
   const stopAlarmAndStartNext = useCallback(() => {
     unlockRadarAudio();
@@ -405,11 +549,50 @@ export function PomodoroProvider({ children }: { children: React.ReactNode }) {
     stopRadarAlarmLoop();
     const nowMsValue = Date.now();
     setNowMs(nowMsValue);
+    void clearRingingNotification();
     if (stateRef.current.status === 'ringing') {
       const next = stopAlarmAndAdvance(stateRef.current, settingsRef.current, nowMsValue, true);
       persistState(next);
+      if (next.phaseEndsAt !== null) {
+        const nextMinutes =
+          next.phase === 'study'
+            ? settingsRef.current.studyMinutes
+            : settingsRef.current.breakMinutes;
+        void syncActiveNotification(next.phase, next.phaseEndsAt, nextMinutes, true);
+      }
     }
-  }, [persistState]);
+  }, [persistState, clearRingingNotification, syncActiveNotification]);
+
+  useEffect(() => {
+    if (!hydrated || typeof window === 'undefined') return;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('action') === 'pause') {
+        if (stateRef.current.status === 'running') {
+          pause();
+        }
+        params.delete('action');
+        const nextQuery = params.toString();
+        const nextUrl = `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ''}${window.location.hash}`;
+        window.history.replaceState({}, '', nextUrl);
+      }
+    } catch {
+      // ignore URL cleanup errors
+    }
+  }, [hydrated, pause]);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    const handleMessage = (event: MessageEvent) => {
+      if (event.data && event.data.type === 'POMODORO_ACTION' && event.data.action === 'pause') {
+        pause();
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', handleMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener('message', handleMessage);
+    };
+  }, [pause]);
 
   const toggleTestAlarm = useCallback(() => {
     setIsTestingAlarm((prev) => {
@@ -436,6 +619,8 @@ export function PomodoroProvider({ children }: { children: React.ReactNode }) {
       breakMinutes: settings.breakMinutes,
       completedToday: state.completedToday,
       isTestingAlarm,
+      notificationPermission,
+      enableNotifications,
       setStudyMinutes,
       setBreakMinutes,
       start,
@@ -455,6 +640,8 @@ export function PomodoroProvider({ children }: { children: React.ReactNode }) {
       settings.studyMinutes,
       settings.breakMinutes,
       isTestingAlarm,
+      notificationPermission,
+      enableNotifications,
       setStudyMinutes,
       setBreakMinutes,
       start,

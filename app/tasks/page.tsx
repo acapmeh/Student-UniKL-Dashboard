@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import {
   CheckSquare,
   Plus,
@@ -8,13 +9,20 @@ import {
   CheckCircle2,
   Circle,
   Calendar,
+  CalendarPlus,
+  Download,
   ExternalLink,
+  Smartphone,
   Trash2,
   Edit2,
   X,
   Sparkles,
   ArrowUpDown,
 } from 'lucide-react';
+import {
+  downloadSingleItemIcs,
+  getGoogleCalendarItemUrl,
+} from '@/components/Calendar/calendarExportClient';
 import { storage, STORAGE_KEYS, DEFAULT_TASKS } from '@/lib/storage';
 import { TaskItem, TaskType } from '@/lib/types';
 import { formatDateDMY, formatTime12h } from '@/lib/timeUtils';
@@ -36,6 +44,7 @@ export default function TasksPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
+  const [expandedSyncTaskId, setExpandedSyncTaskId] = useState<string | null>(null);
 
   const [formData, setFormData] = useState<Partial<TaskItem>>({
     title: '',
@@ -279,6 +288,28 @@ export default function TasksPage() {
                 </VleSmartLink>
               )}
             </div>
+
+            {!isSubmitted && expandedSyncTaskId === task.id && (
+              <div className="pt-2.5 flex flex-wrap items-center gap-2">
+                <a
+                  href={getGoogleCalendarItemUrl({ kind: 'task', task })}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-accent text-accent-fg text-[11px] font-extrabold hover:opacity-95 transition-opacity"
+                >
+                  <ExternalLink size={12} />
+                  <span>Google Calendar</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => downloadSingleItemIcs({ kind: 'task', task })}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-bg hover:bg-card-hover border border-border text-fg text-[11px] font-bold transition-colors cursor-pointer"
+                >
+                  <Download size={12} className="text-accent" />
+                  <span>Apple / .ics</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
@@ -286,6 +317,24 @@ export default function TasksPage() {
           <UrgencyBadgePill dueDate={task.dueDate} status={task.status} size="md" />
 
           <div className="flex items-center gap-1.5">
+            {!isSubmitted && (
+              <button
+                type="button"
+                onClick={() =>
+                  setExpandedSyncTaskId((prev) => (prev === task.id ? null : task.id))
+                }
+                aria-expanded={expandedSyncTaskId === task.id}
+                aria-label={`Add ${task.title} to phone calendar`}
+                title="Add to Phone Calendar"
+                className={`p-2 rounded-xl transition-colors cursor-pointer ${
+                  expandedSyncTaskId === task.id
+                    ? 'bg-accent/15 text-accent'
+                    : 'text-muted hover:text-accent hover:bg-bg'
+                }`}
+              >
+                <CalendarPlus size={16} />
+              </button>
+            )}
             <button
               onClick={() => handleOpenEdit(task)}
               className="p-2 rounded-xl text-muted hover:text-accent hover:bg-bg transition-colors"
@@ -323,13 +372,23 @@ export default function TasksPage() {
             </h1>
           </div>
 
-          <button
-            onClick={handleOpenAdd}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl text-sm font-bold bg-accent text-accent-fg hover:opacity-90 shadow-glow transition-all shrink-0 w-fit"
-          >
-            <Plus size={18} />
-            <span>Add New Assignment</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <Link
+              href="/calendar/"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold bg-bg border border-border hover:border-accent/40 text-fg transition-colors shrink-0"
+            >
+              <Smartphone size={16} className="text-accent" />
+              <span>Sync Phone Calendar</span>
+            </Link>
+
+            <button
+              onClick={handleOpenAdd}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl text-sm font-bold bg-accent text-accent-fg hover:opacity-90 shadow-glow transition-all shrink-0 w-fit"
+            >
+              <Plus size={18} />
+              <span>Add New Assignment</span>
+            </button>
+          </div>
         </div>
 
         {/* Progress & Metrics */}

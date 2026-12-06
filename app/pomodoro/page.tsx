@@ -2,6 +2,8 @@
 
 import React from 'react';
 import {
+  Bell,
+  BellOff,
   BellRing,
   BookOpen,
   Coffee,
@@ -27,6 +29,8 @@ export default function PomodoroPage() {
     breakMinutes,
     completedToday,
     isTestingAlarm,
+    notificationPermission,
+    enableNotifications,
     setStudyMinutes,
     setBreakMinutes,
     start,
@@ -81,6 +85,19 @@ export default function PomodoroPage() {
 
         {/* Daily Stats Pill + Alarm Sound Preview */}
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto shrink-0">
+          {notificationPermission === 'default' && (
+            <button
+              type="button"
+              onClick={() => {
+                void enableNotifications();
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl border border-accent/40 bg-accent/15 text-accent text-xs font-bold hover:bg-accent/20 transition-colors cursor-pointer"
+            >
+              <Bell size={14} />
+              <span>Enable Shade Notifications</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={toggleTestAlarm}
@@ -250,6 +267,22 @@ export default function PomodoroPage() {
             <span>{isStudy ? 'Switch to Break' : 'Switch to Study'}</span>
           </button>
         </div>
+
+        {/* Phone Shade Notification Status */}
+        {notificationPermission === 'granted' && status === 'running' && (
+          <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+            <Bell size={13} />
+            <span>Active in phone notification bar</span>
+          </p>
+        )}
+        {notificationPermission === 'denied' && (
+          <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-600 dark:text-rose-400 text-center">
+            <BellOff size={13} className="shrink-0" />
+            <span>
+              Phone notifications are blocked — allow notifications for this site in your browser settings to show the timer bar.
+            </span>
+          </p>
+        )}
       </section>
 
       {/* Rotary Knob Sliders */}

@@ -1,3 +1,4 @@
+import type { ActivePomodoroNotificationPayload } from './pomodoroHelper';
 import type { CalendarEvent, ClassEntry, TaskItem } from './types';
 import { formatTime12h, formatTimeRange12h, parseTimeToMinutes } from './timeUtils.js';
 
@@ -335,13 +336,129 @@ export function evaluateAllAlerts(
   return results;
 }
 
+export interface SwNotificationHandle {
+  close: () => void;
+}
+
 export interface SwNotificationHost {
-  showNotification(title: string, options?: NotificationOptions): Promise<void>;
+  showNotification(title: string, options?: NotificationOptions & { actions?: Array<{ action: string; title: string }>; renotify?: boolean }): Promise<void>;
+  getNotifications?: (filter?: { tag?: string }) => Promise<SwNotificationHandle[]>;
 }
 
 export interface NotificationConstructorLike {
   permission: NotificationPermission;
   new (title: string, options?: NotificationOptions): unknown;
+}
+
+export interface NotificationPermissionLike {
+  permission: NotificationPermission;
+  requestPermission?: () => Promise<NotificationPermission>;
+}
+
+export interface BrowserNotificationExtraOptions {
+  requireInteraction?: boolean;
+  renotify?: boolean;
+  silent?: boolean;
+  tagOverride?: string;
+}
+
+export async function ensureNotificationPermission(
+  notificationApi: NotificationPermissionLike | null | undefined
+): Promise<NotificationPermission | 'unsupported'> {
+  if (!notificationApi) {
+    return 'unsupported';
+  }
+  if (notificationApi.permission !== 'default') {
+    return notificationApi.permission;
+  }
+  if (typeof notificationApi.requestPermission !== 'function') {
+    return 'default';
+  }
+  try {
+    return await notificationApi.requestPermission();
+  } catch {
+    return notificationApi.permission;
+  }
+}
+
+/**
+ * Posts (or updates) an active-session notification in the OS notification shade,
+ * preferring ServiceWorkerRegistration.showNotification with action buttons and
+ * falling back cleanly without actions if the browser rejects `actions` (iOS PWA).
+ */
+export async function showActivePomodoroNotification(
+  payload: ActivePomodoroNotificationPayload,
+  swRegistration: SwNotificationHost | null | undefined,
+  notificationApi:
+    | Pick<NotificationConstructorLike, 'permission'>
+    | NotificationConstructorLike
+    | null
+    | undefined
+): Promise<boolean> {
+  if (!notificationApi || notificationApi.permission !== 'granted') {
+    return false;
+  }
+
+  const baseOptions: NotificationOptions & { renotify?: boolean } = {
+    body: payload.body,
+    icon: '/icon-192.png',
+    badge: '/icon-192.png',
+    tag: payload.tag,
+    silent: payload.silent,
+    requireInteraction: payload.requireInteraction,
+    renotify: false,
+    data: { url: payload.route, kind: 'pomodoro_active' },
+  };
+
+  if (swRegistration && typeof swRegistration.showNotification === 'function') {
+    try {
+      await swRegistration.showNotification(payload.title, {
+        ...baseOptions,
+        actions: payload.actions,
+      });
+      return true;
+    } catch {
+      // iOS Safari PWA or older Android builds can throw on `actions`
+      try {
+        await swRegistration.showNotification(payload.title, baseOptions);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+  }
+
+  if (typeof notificationApi === 'function') {
+    new notificationApi(payload.title, baseOptions);
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Closes any active ServiceWorker notifications matching `tag`.
+ */
+export async function clearTaggedNotifications(
+  swRegistration: SwNotificationHost | null | undefined,
+  tag: string
+): Promise<number> {
+  if (!swRegistration || typeof swRegistration.getNotifications !== 'function') {
+    return 0;
+  }
+  try {
+    const list = await swRegistration.getNotifications({ tag });
+    let closed = 0;
+    for (const item of list) {
+      if (item && typeof item.close === 'function') {
+        item.close();
+        closed += 1;
+      }
+    }
+    return closed;
+  } catch {
+    return 0;
+  }
 }
 
 /**
@@ -355,19 +472,30 @@ export async function deliverBrowserNotification(
     | Pick<NotificationConstructorLike, 'permission'>
     | NotificationConstructorLike
     | null
-    | undefined
+    | undefined,
+  extraOptions?: BrowserNotificationExtraOptions
 ): Promise<boolean> {
   if (!notificationApi || notificationApi.permission !== 'granted') {
     return false;
   }
 
-  const options: NotificationOptions = {
+  const options: NotificationOptions & { renotify?: boolean } = {
     body: alert.body,
     icon: '/icon-192.png',
     badge: '/icon-192.png',
-    tag: alert.dedupeKey,
+    tag: extraOptions?.tagOverride || alert.dedupeKey,
     data: { url: alert.route },
   };
+
+  if (typeof extraOptions?.requireInteraction === 'boolean') {
+    options.requireInteraction = extraOptions.requireInteraction;
+  }
+  if (typeof extraOptions?.renotify === 'boolean') {
+    options.renotify = extraOptions.renotify;
+  }
+  if (typeof extraOptions?.silent === 'boolean') {
+    options.silent = extraOptions.silent;
+  }
 
   if (swRegistration && typeof swRegistration.showNotification === 'function') {
     await swRegistration.showNotification(alert.title, options);

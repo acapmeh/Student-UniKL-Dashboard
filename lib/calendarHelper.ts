@@ -28,6 +28,8 @@ export interface AgendaItem {
   readOnly: boolean;
   href?: string;
   event?: CalendarEvent;
+  task?: TaskItem;
+  exam?: ExamPaper;
 }
 
 export function formatLocalDateISO(d: Date): string {
@@ -154,6 +156,7 @@ export function getAgendaForDate(
       sortKey,
       readOnly: true,
       href: '/tasks',
+      task,
     });
   }
 
@@ -175,6 +178,7 @@ export function getAgendaForDate(
       sortKey,
       readOnly: true,
       href: '/',
+      exam,
     });
   }
 

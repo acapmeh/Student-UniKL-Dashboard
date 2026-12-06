@@ -1034,3 +1034,45 @@ export async function syncAllEntitiesWithCloud(userId: string): Promise<void> {
   ]);
   setSyncMeta({ lastSyncedAt: nowIso(), lastError: null });
 }
+
+export async function getCalendarFeedToken(): Promise<{
+  token: string | null;
+  error: string | null;
+}> {
+  if (!isOnlineBrowser()) {
+    return { token: null, error: 'Connect to the internet to load your calendar feed link.' };
+  }
+  try {
+    const { data, error } = await supabase.rpc('get_or_create_calendar_feed_token');
+    if (error || typeof data !== 'string' || !data) {
+      return { token: null, error: error?.message || 'Unable to load calendar feed link.' };
+    }
+    return { token: data, error: null };
+  } catch (err) {
+    return {
+      token: null,
+      error: err instanceof Error ? err.message : 'Unable to load calendar feed link.',
+    };
+  }
+}
+
+export async function rotateCalendarFeedToken(): Promise<{
+  token: string | null;
+  error: string | null;
+}> {
+  if (!isOnlineBrowser()) {
+    return { token: null, error: 'Connect to the internet to reset your calendar feed link.' };
+  }
+  try {
+    const { data, error } = await supabase.rpc('rotate_calendar_feed_token');
+    if (error || typeof data !== 'string' || !data) {
+      return { token: null, error: error?.message || 'Unable to reset calendar feed link.' };
+    }
+    return { token: data, error: null };
+  } catch (err) {
+    return {
+      token: null,
+      error: err instanceof Error ? err.message : 'Unable to reset calendar feed link.',
+    };
+  }
+}
