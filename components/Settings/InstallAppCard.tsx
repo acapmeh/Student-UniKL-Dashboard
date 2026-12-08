@@ -12,6 +12,7 @@ import {
   RefreshCw,
   Share,
   Smartphone,
+  Volume2,
   Wifi,
   WifiOff,
 } from 'lucide-react';
@@ -47,6 +48,7 @@ export function InstallAppCard() {
     updateNotificationPrefs,
     sendTestNotification,
     sendBackgroundPushTest,
+    previewNotificationSound,
     syncNow,
   } = usePwa();
 
@@ -235,6 +237,14 @@ export function InstallAppCard() {
             </button>
             <button
               type="button"
+              onClick={() => void previewNotificationSound()}
+              className="px-3 py-1.5 rounded-xl bg-card hover:bg-card-hover border border-border text-fg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Volume2 size={13} className="text-accent" />
+              <span>Preview Sound</span>
+            </button>
+            <button
+              type="button"
               disabled={bgPushTestState.pending}
               onClick={() => void handleLockScreenTest()}
               className="px-3 py-1.5 rounded-xl bg-accent/15 hover:bg-accent/25 border border-accent/40 text-accent text-xs font-extrabold cursor-pointer disabled:opacity-60"
@@ -303,6 +313,21 @@ export function InstallAppCard() {
               className="accent-[var(--color-accent)] rounded"
             />
             <span>Calendar event reminders (1d &amp; 1h before)</span>
+          </label>
+
+          <label className="inline-flex items-center gap-2 cursor-pointer text-fg font-semibold">
+            <input
+              type="checkbox"
+              checked={notificationPrefs.enabled && notificationPrefs.soundEnabled !== false}
+              onChange={(e) =>
+                updateNotificationPrefs({
+                  enabled: true,
+                  soundEnabled: e.target.checked,
+                })
+              }
+              className="accent-[var(--color-accent)] rounded"
+            />
+            <span>Notification sound (custom chime)</span>
           </label>
         </div>
       </div>

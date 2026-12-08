@@ -37,6 +37,12 @@ import {
   pruneSentNotificationKeys,
 } from '@/lib/notificationHelper';
 import {
+  playNotificationSound,
+  shouldMuteOsNotificationForCustomSound,
+  shouldPlayNotificationSound,
+  unlockNotificationSound,
+} from '@/lib/notificationSound';
+import {
   DEFAULT_CALENDAR_EVENTS,
   DEFAULT_TASKS,
   DEFAULT_TIMETABLE,
@@ -110,6 +116,7 @@ export interface PwaContextType {
   sendBackgroundPushTest: (
     delaySeconds?: number
   ) => Promise<{ ok: boolean; message: string }>;
+  previewNotificationSound: () => Promise<boolean>;
   dismissAlert: (id: string) => void;
   dismissAllAlerts: () => void;
   sendTestNotification: () => Promise<boolean>;
@@ -146,6 +153,7 @@ const PwaContext = createContext<PwaContextType>({
     ok: false,
     message: 'Background push unavailable.',
   }),
+  previewNotificationSound: async () => false,
   dismissAlert: () => {},
   dismissAllAlerts: () => {},
   sendTestNotification: async () => false,
@@ -338,9 +346,23 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
     });
 
     const notifApi = typeof Notification !== 'undefined' ? Notification : null;
+    const soundAllowed = shouldPlayNotificationSound(prefs);
+    const isVisible =
+      typeof document !== 'undefined' && document.visibilityState === 'visible';
+    if (soundAllowed && isVisible) {
+      void playNotificationSound();
+    }
+    const muteOs = shouldMuteOsNotificationForCustomSound({
+      soundEnabled: soundAllowed,
+      isDocumentVisible: isVisible,
+      isPomodoroRinging: false,
+    });
+
     for (const alert of dueAlerts) {
       try {
-        await deliverBrowserNotification(alert, registrationRef.current, notifApi);
+        await deliverBrowserNotification(alert, registrationRef.current, notifApi, {
+          silent: muteOs,
+        });
       } catch {
         // Ignore browser notification errors cleanly; in-app alert remains visible
       }
@@ -571,6 +593,42 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
   }, [checkForUpdate, refreshSyncState, runNotificationEvaluation, syncNow]);
 
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleUnlock = () => {
+      unlockNotificationSound();
+    };
+    window.addEventListener('pointerdown', handleUnlock, { once: true, passive: true });
+    window.addEventListener('keydown', handleUnlock, { once: true, passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', handleUnlock);
+      window.removeEventListener('keydown', handleUnlock);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    const handleSwPushMessage = (event: MessageEvent) => {
+      if (
+        event.data &&
+        event.data.type === 'UNIKL_PUSH_RECEIVED' &&
+        event.data.tag !== 'pomodoro-ringing'
+      ) {
+        const latestPrefs = storage.get<NotificationPreferences>(
+          STORAGE_KEYS.NOTIFICATION_PREFS,
+          DEFAULT_NOTIFICATION_PREFS
+        );
+        if (shouldPlayNotificationSound(latestPrefs)) {
+          void playNotificationSound();
+        }
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', handleSwPushMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener('message', handleSwPushMessage);
+    };
+  }, []);
+
+  useEffect(() => {
     if (user?.id && isOnline && pendingSyncCount > 0) {
       void syncNow();
     }
@@ -787,6 +845,7 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
   };
 
   const sendTestNotification = async (): Promise<boolean> => {
+    unlockNotificationSound();
     const testAlert: AlertItem = {
       id: `test-${Date.now()}`,
       dedupeKey: `test:${Date.now()}`,
@@ -800,16 +859,38 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
     };
 
     setActiveAlerts((prev) => [testAlert, ...prev].slice(0, 6));
+    const latestPrefs = storage.get<NotificationPreferences>(
+      STORAGE_KEYS.NOTIFICATION_PREFS,
+      DEFAULT_NOTIFICATION_PREFS
+    );
+    const soundAllowed = shouldPlayNotificationSound(latestPrefs);
+    const isVisible =
+      typeof document !== 'undefined' && document.visibilityState === 'visible';
+    if (soundAllowed) {
+      void playNotificationSound({ force: true });
+    }
+    const muteOs = shouldMuteOsNotificationForCustomSound({
+      soundEnabled: soundAllowed,
+      isDocumentVisible: isVisible,
+      isPomodoroRinging: false,
+    });
+
     const notifApi = typeof Notification !== 'undefined' ? Notification : null;
     try {
       return await deliverBrowserNotification(
         testAlert,
         registrationRef.current,
-        notifApi
+        notifApi,
+        { silent: muteOs }
       );
     } catch {
       return false;
     }
+  };
+
+  const previewNotificationSound = async (): Promise<boolean> => {
+    unlockNotificationSound();
+    return playNotificationSound({ force: true });
   };
 
   const openIosGuide = () => setInstallGuideOpen(true);
@@ -844,6 +925,7 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
         updateNotificationPrefs,
         ensurePushSubscription,
         sendBackgroundPushTest,
+        previewNotificationSound,
         dismissAlert,
         dismissAllAlerts,
         sendTestNotification,

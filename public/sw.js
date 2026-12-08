@@ -31,6 +31,7 @@ const SECONDARY_ASSETS = [
   '/favicon.ico',
   '/unikl-sidebar-logo.jpg',
   '/unikl-official-logo-badge.png',
+  '/sounds/unikl-notification.wav',
   '/pdf.worker.min.js',
 ];
 
@@ -325,12 +326,29 @@ self.addEventListener('push', (event) => {
           ? payload.tag.trim()
           : 'unikl-push';
 
+      const windowClients = await self.clients.matchAll({
+        type: 'window',
+        includeUncontrolled: true,
+      });
+      const visibleClients = windowClients.filter(
+        (client) => client.visibilityState === 'visible'
+      );
+      const isPomodoroRinging = tag === 'pomodoro-ringing';
+      const muteOsForForegroundChime =
+        visibleClients.length > 0 && !isPomodoroRinging;
+
+      if (muteOsForForegroundChime) {
+        for (const client of visibleClients) {
+          client.postMessage({ type: 'UNIKL_PUSH_RECEIVED', tag, route });
+        }
+      }
+
       const baseOptions = {
         body,
         icon: '/icon-192.png',
         badge: '/icon-192.png',
         tag,
-        silent: Boolean(payload && payload.silent),
+        silent: Boolean((payload && payload.silent) || muteOsForForegroundChime),
         renotify: !payload || payload.renotify !== false,
         requireInteraction: Boolean(payload && payload.requireInteraction),
         vibrate:

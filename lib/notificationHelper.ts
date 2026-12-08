@@ -30,6 +30,7 @@ export interface NotificationPreferences {
   classReminders: boolean;
   taskReminders: boolean;
   eventReminders?: boolean;
+  soundEnabled?: boolean;
 }
 
 export const DEFAULT_NOTIFICATION_PREFS: NotificationPreferences = {
@@ -37,6 +38,7 @@ export const DEFAULT_NOTIFICATION_PREFS: NotificationPreferences = {
   classReminders: true,
   taskReminders: true,
   eventReminders: true,
+  soundEnabled: true,
 };
 
 function formatLocalDateKey(now: Date): string {
