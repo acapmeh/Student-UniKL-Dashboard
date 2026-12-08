@@ -85,6 +85,7 @@ self.addEventListener('install', (event) => {
       const cache = await caches.open(SHELL_CACHE);
       await cache.addAll(CORE_ROUTES);
       await Promise.allSettled(SECONDARY_ASSETS.map((asset) => cache.add(asset)));
+      await self.skipWaiting();
     })()
   );
 });
@@ -287,6 +288,71 @@ self.addEventListener('notificationclick', (event) => {
       if (self.clients.openWindow) {
         await self.clients.openWindow(targetUrl);
       }
+    })()
+  );
+});
+
+self.addEventListener('push', (event) => {
+  event.waitUntil(
+    (async () => {
+      let payload = {};
+      if (event.data) {
+        try {
+          payload = event.data.json();
+        } catch {
+          try {
+            payload = { body: event.data.text() };
+          } catch {
+            payload = {};
+          }
+        }
+      }
+
+      const title =
+        payload && typeof payload.title === 'string' && payload.title.trim()
+          ? payload.title.trim()
+          : 'UniKL Hub';
+      const body =
+        payload && typeof payload.body === 'string'
+          ? payload.body
+          : 'You have an upcoming UniKL Hub reminder.';
+      const route =
+        payload && typeof payload.route === 'string' && payload.route.trim()
+          ? payload.route.trim()
+          : '/';
+      const tag =
+        payload && typeof payload.tag === 'string' && payload.tag.trim()
+          ? payload.tag.trim()
+          : 'unikl-push';
+
+      const baseOptions = {
+        body,
+        icon: '/icon-192.png',
+        badge: '/icon-192.png',
+        tag,
+        silent: Boolean(payload && payload.silent),
+        renotify: !payload || payload.renotify !== false,
+        requireInteraction: Boolean(payload && payload.requireInteraction),
+        vibrate:
+          payload && Array.isArray(payload.vibrate) && payload.vibrate.length > 0
+            ? payload.vibrate
+            : [200, 100, 200],
+        data: { url: route },
+      };
+
+      if (payload && Array.isArray(payload.actions) && payload.actions.length > 0) {
+        try {
+          await self.registration.showNotification(title, {
+            ...baseOptions,
+            actions: payload.actions,
+          });
+          return;
+        } catch {
+          // iOS Safari / older browsers throw when `actions` is unsupported
+        }
+      }
+
+      await self.registration.showNotification(title, baseOptions);
     })()
   );
 });

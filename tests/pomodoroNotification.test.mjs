@@ -32,7 +32,7 @@ test('buildActivePomodoroNotification formats study and break payloads with Paus
   assert.equal(studyPayload.body, 'Ends at 3:12 PM · 25 min focus');
   assert.equal(studyPayload.tag, 'pomodoro-active');
   assert.equal(studyPayload.route, '/pomodoro/');
-  assert.equal(studyPayload.silent, true);
+  assert.equal(studyPayload.silent, false);
   assert.equal(studyPayload.requireInteraction, false);
   assert.deepEqual(studyPayload.actions, [
     { action: 'pause', title: 'Pause' },
@@ -72,7 +72,7 @@ test('showActivePomodoroNotification requires granted permission and uses Servic
   assert.equal(calls.length, 1);
   assert.equal(calls[0].title, 'Pomodoro Time · Study in progress');
   assert.equal(calls[0].options.tag, 'pomodoro-active');
-  assert.equal(calls[0].options.silent, true);
+  assert.equal(calls[0].options.silent, false);
   assert.equal(calls[0].options.renotify, false);
   assert.deepEqual(calls[0].options.actions, payload.actions);
   assert.deepEqual(calls[0].options.data, {

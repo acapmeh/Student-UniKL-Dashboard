@@ -37,6 +37,8 @@ import {
   SyncEntityType,
   SyncOperation,
 } from './offlineSync';
+import type { NotificationPreferences } from './notificationHelper';
+import type { SerializedPushSubscription } from './pushHelper';
 import { hadLegacyAdvisorSample, sanitizeAdvisor } from './advisorHelper';
 
 export interface SyncMeta {
@@ -1073,6 +1075,168 @@ export async function rotateCalendarFeedToken(): Promise<{
     return {
       token: null,
       error: err instanceof Error ? err.message : 'Unable to reset calendar feed link.',
+    };
+  }
+}
+
+const PUSH_DISPATCH_URL = `${
+  process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://tsmozdodmnjgyguchyhn.supabase.co'
+}/functions/v1/push-dispatch`;
+
+export async function fetchVapidPublicKey(): Promise<string | null> {
+  const envKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim();
+  if (envKey) return envKey;
+  if (!isOnlineBrowser()) return null;
+  try {
+    const res = await fetch(`${PUSH_DISPATCH_URL}?action=vapid-public-key`, {
+      cache: 'no-store',
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { publicKey?: string };
+    return typeof data.publicKey === 'string' && data.publicKey.trim()
+      ? data.publicKey.trim()
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function upsertPushSubscription(
+  userId: string,
+  sub: SerializedPushSubscription,
+  opts: {
+    platform: string;
+    userAgent?: string;
+    prefs: NotificationPreferences;
+  }
+): Promise<boolean> {
+  if (!userId || !isOnlineBrowser()) return false;
+  try {
+    const { error } = await supabase.from('push_subscriptions').upsert(
+      {
+        user_id: userId,
+        endpoint: sub.endpoint,
+        p256dh: sub.p256dh,
+        auth: sub.auth,
+        platform: opts.platform || 'unknown',
+        user_agent: opts.userAgent || null,
+        notifications_enabled: opts.prefs.enabled,
+        class_reminders: opts.prefs.classReminders,
+        task_reminders: opts.prefs.taskReminders,
+        event_reminders: opts.prefs.eventReminders !== false,
+        updated_at: nowIso(),
+      },
+      { onConflict: 'endpoint' }
+    );
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export async function deletePushSubscription(endpoint: string): Promise<void> {
+  if (!endpoint || !isOnlineBrowser()) return;
+  try {
+    await supabase.from('push_subscriptions').delete().eq('endpoint', endpoint);
+  } catch {
+    // best-effort cleanup
+  }
+}
+
+export async function syncPomodoroScheduleToCloud(
+  userId: string | null | undefined,
+  schedule: {
+    phase: 'study' | 'break';
+    status: 'idle' | 'running' | 'paused' | 'ringing';
+    phaseEndsAt: number | null;
+    studyMinutes: number;
+    breakMinutes: number;
+  }
+): Promise<void> {
+  if (!isOnlineBrowser()) return;
+  try {
+    let resolvedUserId = userId || null;
+    if (!resolvedUserId) {
+      const { data } = await supabase.auth.getSession();
+      resolvedUserId = data.session?.user?.id || null;
+    }
+    if (!resolvedUserId) return;
+
+    await supabase.from('pomodoro_push_schedules').upsert(
+      {
+        user_id: resolvedUserId,
+        phase: schedule.phase,
+        status: schedule.status,
+        phase_ends_at:
+          schedule.phaseEndsAt !== null && Number.isFinite(schedule.phaseEndsAt)
+            ? new Date(schedule.phaseEndsAt).toISOString()
+            : null,
+        study_minutes: schedule.studyMinutes,
+        break_minutes: schedule.breakMinutes,
+        notified_for_end_at: null,
+        updated_at: nowIso(),
+      },
+      { onConflict: 'user_id' }
+    );
+  } catch {
+    // background schedule sync is best-effort
+  }
+}
+
+export async function triggerDelayedTestPush(
+  delaySeconds = 5
+): Promise<{ ok: boolean; sent: number; failed: number; subscriptionCount: number; error: string | null }> {
+  if (!isOnlineBrowser()) {
+    return {
+      ok: false,
+      sent: 0,
+      failed: 0,
+      subscriptionCount: 0,
+      error: 'Connect to the internet to test background push.',
+    };
+  }
+  try {
+    const { data } = await supabase.auth.getSession();
+    const accessToken = data.session?.access_token;
+    if (!accessToken) {
+      return {
+        ok: false,
+        sent: 0,
+        failed: 0,
+        subscriptionCount: 0,
+        error: 'Sign in with your UniKL account first to send a lock-screen push test.',
+      };
+    }
+
+    const res = await fetch(`${PUSH_DISPATCH_URL}?action=test-push`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({ delaySeconds }),
+    });
+    const payload = (await res.json()) as {
+      ok?: boolean;
+      sent?: number;
+      failed?: number;
+      subscriptionCount?: number;
+      error?: string;
+    };
+    return {
+      ok: Boolean(res.ok && payload.ok),
+      sent: payload.sent ?? 0,
+      failed: payload.failed ?? 0,
+      subscriptionCount: payload.subscriptionCount ?? 0,
+      error: payload.error ?? (!res.ok ? `HTTP ${res.status}` : null),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      sent: 0,
+      failed: 0,
+      subscriptionCount: 0,
+      error: err instanceof Error ? err.message : 'Unable to send background push test.',
     };
   }
 }

@@ -40,6 +40,9 @@ import {
   SwNotificationHost,
 } from '@/lib/notificationHelper';
 import { storage, STORAGE_KEYS } from '@/lib/storage';
+import { syncPomodoroScheduleToCloud } from '@/lib/cloudSync';
+import { useAuth } from '@/components/Auth/AuthProvider';
+import { usePwa } from '@/components/PWA/PwaProvider';
 
 export interface PomodoroContextValue {
   phase: PomodoroPhase;
@@ -201,6 +204,8 @@ async function sendPhaseNotification(
 }
 
 export function PomodoroProvider({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth();
+  const { ensurePushSubscription } = usePwa();
   const [settings, setSettings] = useState<PomodoroSettings>(DEFAULT_POMODORO_SETTINGS);
   const [state, setState] = useState<PomodoroState>(() => ({
     phase: 'study',
@@ -246,11 +251,12 @@ export function PomodoroProvider({ children }: { children: React.ReactNode }) {
         const swRegistration = await getSwRegistration();
         const payload = buildActivePomodoroNotification(phase, phaseEndsAt, totalMinutes);
         await showActivePomodoroNotification(payload, swRegistration, notificationApi);
+        void ensurePushSubscription();
       } catch {
         // Notification delivery is best-effort
       }
     },
-    []
+    [ensurePushSubscription]
   );
 
   const clearActiveNotification = useCallback(async () => {
@@ -343,12 +349,22 @@ export function PomodoroProvider({ children }: { children: React.ReactNode }) {
     }
   }, [syncActiveNotification]);
 
-  const persistState = useCallback((next: PomodoroState) => {
-    setState(next);
-    if (typeof window !== 'undefined') {
-      storage.set(STORAGE_KEYS.POMODORO_STATE, next);
-    }
-  }, []);
+  const persistState = useCallback(
+    (next: PomodoroState) => {
+      setState(next);
+      if (typeof window !== 'undefined') {
+        storage.set(STORAGE_KEYS.POMODORO_STATE, next);
+      }
+      void syncPomodoroScheduleToCloud(user?.id, {
+        phase: next.phase,
+        status: next.status,
+        phaseEndsAt: next.phaseEndsAt,
+        studyMinutes: settingsRef.current.studyMinutes,
+        breakMinutes: settingsRef.current.breakMinutes,
+      });
+    },
+    [user?.id]
+  );
 
   const persistSettings = useCallback((next: PomodoroSettings) => {
     setSettings(next);

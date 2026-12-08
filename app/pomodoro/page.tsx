@@ -18,9 +18,11 @@ import {
 } from 'lucide-react';
 import { KnobSlider } from '@/components/Pomodoro/KnobSlider';
 import { usePomodoro } from '@/components/Pomodoro/PomodoroProvider';
+import { usePwa } from '@/components/PWA/PwaProvider';
 import { formatMMSS, POMODORO_LIMITS } from '@/lib/pomodoroHelper';
 
 export default function PomodoroPage() {
+  const { pushStatus } = usePwa();
   const {
     phase,
     status,
@@ -270,11 +272,26 @@ export default function PomodoroPage() {
 
         {/* Phone Shade Notification Status */}
         {notificationPermission === 'granted' && status === 'running' && (
-          <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-            <Bell size={13} />
-            <span>Active in phone notification bar</span>
+          <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 text-center">
+            <Bell size={13} className="shrink-0" />
+            <span>
+              Active in phone notification bar
+              {pushStatus === 'ready'
+                ? ' · Lock-screen push ready'
+                : pushStatus === 'needs-login'
+                  ? ' · Sign in to alert when app is closed'
+                  : ''}
+            </span>
           </p>
         )}
+        {notificationPermission === 'granted' &&
+          status !== 'running' &&
+          pushStatus === 'ready' && (
+            <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted text-center">
+              <Bell size={13} className="text-accent shrink-0" />
+              <span>Background push synced — you&apos;ll get an alert even if the app closes</span>
+            </p>
+          )}
         {notificationPermission === 'denied' && (
           <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-600 dark:text-rose-400 text-center">
             <BellOff size={13} className="shrink-0" />

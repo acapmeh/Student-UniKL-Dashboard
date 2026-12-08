@@ -49,7 +49,15 @@ import {
   getPendingSyncCount,
   getSyncMeta,
   syncAllEntitiesWithCloud,
+  fetchVapidPublicKey,
+  upsertPushSubscription,
+  triggerDelayedTestPush,
 } from '@/lib/cloudSync';
+import {
+  canSubscribeToWebPush,
+  serializePushSubscription,
+  urlBase64ToUint8Array,
+} from '@/lib/pushHelper';
 import { useAuth } from '@/components/Auth/AuthProvider';
 
 interface BeforeInstallPromptEvent extends Event {
@@ -63,6 +71,16 @@ interface BeforeInstallPromptEvent extends Event {
 
 export type BrowserNotificationPermission = NotificationPermission | 'unsupported';
 
+export type PushSubscriptionStatus =
+  | 'ready'
+  | 'subscribing'
+  | 'needs-login'
+  | 'ios-homescreen-required'
+  | 'permission-needed'
+  | 'permission-denied'
+  | 'unsupported'
+  | 'error';
+
 export interface PwaContextType {
   isOnline: boolean;
   isInstalled: boolean;
@@ -74,6 +92,8 @@ export interface PwaContextType {
   updateStatusMessage: string | null;
   notificationPermission: BrowserNotificationPermission;
   notificationPrefs: NotificationPreferences;
+  pushStatus: PushSubscriptionStatus;
+  pushError: string | null;
   activeAlerts: AlertItem[];
   pendingSyncCount: number;
   isSyncing: boolean;
@@ -86,6 +106,10 @@ export interface PwaContextType {
   closeIosGuide: () => void;
   requestNotificationPermission: () => Promise<BrowserNotificationPermission>;
   updateNotificationPrefs: (next: Partial<NotificationPreferences>) => void;
+  ensurePushSubscription: () => Promise<boolean>;
+  sendBackgroundPushTest: (
+    delaySeconds?: number
+  ) => Promise<{ ok: boolean; message: string }>;
   dismissAlert: (id: string) => void;
   dismissAllAlerts: () => void;
   sendTestNotification: () => Promise<boolean>;
@@ -103,6 +127,8 @@ const PwaContext = createContext<PwaContextType>({
   updateStatusMessage: null,
   notificationPermission: 'default',
   notificationPrefs: DEFAULT_NOTIFICATION_PREFS,
+  pushStatus: 'permission-needed',
+  pushError: null,
   activeAlerts: [],
   pendingSyncCount: 0,
   isSyncing: false,
@@ -115,6 +141,11 @@ const PwaContext = createContext<PwaContextType>({
   closeIosGuide: () => {},
   requestNotificationPermission: async () => 'default',
   updateNotificationPrefs: () => {},
+  ensurePushSubscription: async () => false,
+  sendBackgroundPushTest: async () => ({
+    ok: false,
+    message: 'Background push unavailable.',
+  }),
   dismissAlert: () => {},
   dismissAllAlerts: () => {},
   sendTestNotification: async () => false,
@@ -147,6 +178,9 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
     useState<BrowserNotificationPermission>('default');
   const [notificationPrefs, setNotificationPrefs] =
     useState<NotificationPreferences>(DEFAULT_NOTIFICATION_PREFS);
+  const [pushStatus, setPushStatus] =
+    useState<PushSubscriptionStatus>('permission-needed');
+  const [pushError, setPushError] = useState<string | null>(null);
   const [activeAlerts, setActiveAlerts] = useState<AlertItem[]>([]);
 
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
@@ -581,15 +615,157 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
   const requestNotificationPermission = async (): Promise<BrowserNotificationPermission> => {
     if (typeof Notification === 'undefined') {
       setNotificationPermission('unsupported');
+      setPushStatus('unsupported');
       return 'unsupported';
     }
     const result = await Notification.requestPermission();
     setNotificationPermission(result);
     if (result === 'granted') {
       void runNotificationEvaluation();
+      void ensurePushSubscription(notificationPrefs);
+    } else if (result === 'denied') {
+      setPushStatus('permission-denied');
     }
     return result;
   };
+
+  const ensurePushSubscription = useCallback(
+    async (prefsOverride?: NotificationPreferences): Promise<boolean> => {
+      if (typeof window === 'undefined') return false;
+
+      const currentPermission: BrowserNotificationPermission =
+        typeof Notification !== 'undefined' ? Notification.permission : 'unsupported';
+      setNotificationPermission(currentPermission);
+
+      const detectedPlatform = detectInstallPlatform(
+        navigator.userAgent,
+        navigator.maxTouchPoints || 0
+      );
+      const standalone = isStandaloneDisplay(
+        window.matchMedia('(display-mode: standalone)').matches,
+        (navigator as Navigator & { standalone?: boolean }).standalone
+      );
+      const capability = canSubscribeToWebPush({
+        hasServiceWorker: 'serviceWorker' in navigator,
+        hasPushManager: 'PushManager' in window,
+        permission: currentPermission,
+        isStandalone: standalone,
+        platform: detectedPlatform,
+      });
+
+      if (capability.reason !== 'ready') {
+        setPushStatus(capability.reason);
+        setPushError(null);
+        return false;
+      }
+
+      if (!user?.id) {
+        setPushStatus('needs-login');
+        setPushError(null);
+        return false;
+      }
+
+      if (!navigator.onLine) {
+        return false;
+      }
+
+      setPushStatus('subscribing');
+      setPushError(null);
+
+      try {
+        const reg =
+          registrationRef.current || (await navigator.serviceWorker.ready);
+        if (!reg || !reg.pushManager) {
+          setPushStatus('unsupported');
+          return false;
+        }
+        registrationRef.current = reg;
+
+        let sub = await reg.pushManager.getSubscription();
+        if (!sub) {
+          const publicKey = await fetchVapidPublicKey();
+          if (!publicKey) {
+            setPushStatus('error');
+            setPushError('Could not load Web Push server key.');
+            return false;
+          }
+          sub = await reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlBase64ToUint8Array(publicKey),
+          });
+        }
+
+        const serialized = serializePushSubscription(sub);
+        if (!serialized) {
+          setPushStatus('error');
+          setPushError('Invalid push subscription returned by browser.');
+          return false;
+        }
+
+        const ok = await upsertPushSubscription(user.id, serialized, {
+          platform: detectedPlatform,
+          userAgent: navigator.userAgent,
+          prefs: prefsOverride || notificationPrefs,
+        });
+        if (!ok) {
+          setPushStatus('error');
+          setPushError('Failed to save push subscription to cloud.');
+          return false;
+        }
+
+        setPushStatus('ready');
+        setPushError(null);
+        return true;
+      } catch (err) {
+        setPushStatus('error');
+        setPushError(
+          err instanceof Error ? err.message : 'Unable to enable background push.'
+        );
+        return false;
+      }
+    },
+    [user?.id, notificationPrefs]
+  );
+
+  useEffect(() => {
+    void ensurePushSubscription();
+  }, [ensurePushSubscription, swReady, notificationPermission, isOnline]);
+
+  const sendBackgroundPushTest = useCallback(
+    async (delaySeconds = 5): Promise<{ ok: boolean; message: string }> => {
+      if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+        await requestNotificationPermission();
+      }
+      const subscribed = await ensurePushSubscription();
+      if (!subscribed) {
+        if (!user?.id) {
+          return {
+            ok: false,
+            message: 'Sign in with your UniKL account first to send a lock-screen push test.',
+          };
+        }
+        return {
+          ok: false,
+          message:
+            pushError || 'Enable notifications first (and install app on iPhone Home Screen).',
+        };
+      }
+
+      const res = await triggerDelayedTestPush(delaySeconds);
+      if (res.ok) {
+        return {
+          ok: true,
+          message: `Push sent to ${res.sent} device${res.sent === 1 ? '' : 's'}! Check your top notification bar.`,
+        };
+      }
+      return {
+        ok: false,
+        message: res.error || 'Could not deliver background push.',
+      };
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [ensurePushSubscription, pushError, user?.id]
+  );
 
   const updateNotificationPrefs = (next: Partial<NotificationPreferences>) => {
     const merged: NotificationPreferences = {
@@ -599,6 +775,7 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
     setNotificationPrefs(merged);
     storage.set(STORAGE_KEYS.NOTIFICATION_PREFS, merged);
     void runNotificationEvaluation();
+    void ensurePushSubscription(merged);
   };
 
   const dismissAlert = (id: string) => {
@@ -651,6 +828,8 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
         updateStatusMessage,
         notificationPermission,
         notificationPrefs,
+        pushStatus,
+        pushError,
         activeAlerts,
         pendingSyncCount,
         isSyncing,
@@ -663,6 +842,8 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
         closeIosGuide,
         requestNotificationPermission,
         updateNotificationPrefs,
+        ensurePushSubscription,
+        sendBackgroundPushTest,
         dismissAlert,
         dismissAllAlerts,
         sendTestNotification,

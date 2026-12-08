@@ -266,7 +266,7 @@ export function buildActivePomodoroNotification(
     body,
     tag: POMODORO_ACTIVE_NOTIFICATION_TAG,
     route: '/pomodoro/',
-    silent: true,
+    silent: false,
     requireInteraction: false,
     actions: [
       { action: 'pause', title: 'Pause' },

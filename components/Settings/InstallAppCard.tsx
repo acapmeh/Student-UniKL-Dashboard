@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Bell,
   BellRing,
@@ -18,6 +18,12 @@ import {
 import { usePwa } from '@/components/PWA/PwaProvider';
 
 export function InstallAppCard() {
+  const [bgPushTestState, setBgPushTestState] = useState<{
+    pending: boolean;
+    message: string | null;
+    ok: boolean | null;
+  }>({ pending: false, message: null, ok: null });
+
   const {
     isOnline,
     isInstalled,
@@ -29,6 +35,8 @@ export function InstallAppCard() {
     updateStatusMessage,
     notificationPermission,
     notificationPrefs,
+    pushStatus,
+    pushError,
     pendingSyncCount,
     isSyncing,
     lastSyncedAt,
@@ -38,8 +46,23 @@ export function InstallAppCard() {
     requestNotificationPermission,
     updateNotificationPrefs,
     sendTestNotification,
+    sendBackgroundPushTest,
     syncNow,
   } = usePwa();
+
+  const handleLockScreenTest = async () => {
+    setBgPushTestState({
+      pending: true,
+      message: 'Lock your phone or close the app now — sending push in 5 seconds...',
+      ok: null,
+    });
+    const res = await sendBackgroundPushTest(5);
+    setBgPushTestState({
+      pending: false,
+      message: res.message,
+      ok: res.ok,
+    });
+  };
 
   return (
     <div className="rounded-3xl bg-card border border-border p-6 sm:p-8 shadow-card space-y-6">
@@ -188,6 +211,21 @@ export function InstallAppCard() {
                 Browser Blocked (In-App Active)
               </span>
             )}
+            {pushStatus === 'ready' && (
+              <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-700 dark:text-emerald-300">
+                Background Push Active
+              </span>
+            )}
+            {pushStatus === 'needs-login' && notificationPermission === 'granted' && (
+              <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-800 dark:text-amber-300">
+                Sign in for Closed-App Push
+              </span>
+            )}
+            {pushStatus === 'ios-homescreen-required' && (
+              <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-sky-500/15 border border-sky-500/35 text-sky-700 dark:text-sky-300">
+                Add to Home Screen for iPhone Push
+              </span>
+            )}
             <button
               type="button"
               onClick={() => void sendTestNotification()}
@@ -195,8 +233,31 @@ export function InstallAppCard() {
             >
               Send Test Alert
             </button>
+            <button
+              type="button"
+              disabled={bgPushTestState.pending}
+              onClick={() => void handleLockScreenTest()}
+              className="px-3 py-1.5 rounded-xl bg-accent/15 hover:bg-accent/25 border border-accent/40 text-accent text-xs font-extrabold cursor-pointer disabled:opacity-60"
+            >
+              {bgPushTestState.pending ? 'Sending in 5s...' : 'Test Lock-Screen Push (5s)'}
+            </button>
           </div>
         </div>
+
+        {(bgPushTestState.message || (pushStatus === 'error' && pushError)) && (
+          <p
+            role="status"
+            className={`text-xs font-semibold ${
+              bgPushTestState.ok === false || (pushStatus === 'error' && pushError && !bgPushTestState.message)
+                ? 'text-rose-500'
+                : bgPushTestState.ok
+                  ? 'text-emerald-700 dark:text-emerald-300'
+                  : 'text-accent'
+            }`}
+          >
+            {bgPushTestState.message || pushError}
+          </p>
+        )}
 
         <div className="flex flex-wrap items-center gap-4 pt-1 text-xs">
           <label className="inline-flex items-center gap-2 cursor-pointer text-fg font-semibold">
