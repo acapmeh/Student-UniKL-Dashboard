@@ -1,4 +1,9 @@
-import type { AttendanceRecord, AttendanceStatus, ClassEntry } from './types';
+import type {
+  AttendanceRecord,
+  AttendanceStatus,
+  ClassEntry,
+  PortalAttendanceSyncMeta,
+} from './types';
 import { parseTimeToMinutes } from './timeUtils.js';
 
 export const UNIKL_LINK_PACKAGE_ID = 'my.edu.unikl.uniklconnect';
@@ -98,6 +103,13 @@ export interface SubjectAttendanceSummary {
   riskLevel: AttendanceRiskLevel;
   canMissCount: number;
   needAttendCount: number;
+  portalSynced?: boolean;
+  portalSummaryOnly?: boolean;
+  portalAbsentPercent?: number;
+  portalTotalAbsent?: number;
+  portalTotalSession?: number;
+  portalLatestSessionDate?: string;
+  portalSyncedAt?: string;
 }
 
 export interface OverallAttendanceSummary {
@@ -651,12 +663,31 @@ export function computeSubjectAttendanceSummaries(
   classes: ClassEntry[],
   records: AttendanceRecord[],
   semesterStartDate: string,
-  todayDate: string
+  todayDate: string,
+  portalMeta?: PortalAttendanceSyncMeta | null
 ): OverallAttendanceSummary {
   const courseMap = new Map<string, CourseAccumulator>();
 
   for (const cls of classes) {
     getOrCreateAccumulator(courseMap, cls.code, cls.subject);
+  }
+
+  const portalSubjectsMap = portalMeta?.subjects || {};
+  const detailedPortalCodes = new Set<string>();
+  const summaryOnlyPortalCodes = new Set<string>();
+
+  for (const meta of Object.values(portalSubjectsMap)) {
+    const norm = normalizeCourseCode(meta.normalizedCode || meta.code);
+    if (!norm) continue;
+    getOrCreateAccumulator(courseMap, meta.code, meta.name);
+    const hasPortalRows = records.some(
+      (r) => normalizeCourseCode(r.courseCode) === norm && r.source === 'portal'
+    );
+    if (!meta.summaryOnly && (meta.recordedSessions > 0 || hasPortalRows)) {
+      detailedPortalCodes.add(norm);
+    } else if (meta.summaryOnly && !hasPortalRows) {
+      summaryOnlyPortalCodes.add(norm);
+    }
   }
 
   const recordBySessionKey = new Map<string, AttendanceRecord>();
@@ -672,6 +703,10 @@ export function computeSubjectAttendanceSummaries(
   const consumedKeys = new Set<string>();
 
   for (const session of scheduled) {
+    const norm = normalizeCourseCode(session.courseCode);
+    if (detailedPortalCodes.has(norm) || summaryOnlyPortalCodes.has(norm)) {
+      continue;
+    }
     const key = `${session.classId}__${session.sessionDate}`;
     consumedKeys.add(key);
     const rec = recordBySessionKey.get(key);
@@ -683,8 +718,28 @@ export function computeSubjectAttendanceSummaries(
   const endMs = parseYmdUtcMs(todayDate);
   const hasValidRange = startMs !== null && endMs !== null && startMs <= endMs;
 
+  const detailedSeenSlots = new Set<string>();
   for (const [key, rec] of Array.from(recordBySessionKey.entries())) {
     if (consumedKeys.has(key)) continue;
+    const norm = normalizeCourseCode(rec.courseCode);
+    if (detailedPortalCodes.has(norm)) {
+      const meta = portalSubjectsMap[norm];
+      const latestSynced = meta?.latestSessionDate || '';
+      const isAllowed =
+        rec.source === 'portal' || rec.sessionDate > latestSynced;
+      if (!isAllowed) continue;
+
+      const slotKey = `${norm}__${rec.sessionDate}__${rec.startTime}`;
+      if (detailedSeenSlots.has(slotKey)) continue;
+      detailedSeenSlots.add(slotKey);
+
+      const acc = getOrCreateAccumulator(courseMap, rec.courseCode, rec.subject);
+      applyStatusToAccumulator(acc, rec.status);
+      continue;
+    }
+
+    if (summaryOnlyPortalCodes.has(norm)) continue;
+
     if (hasValidRange) {
       const recMs = parseYmdUtcMs(rec.sessionDate);
       if (recMs === null || recMs < startMs || recMs > endMs) continue;
@@ -697,11 +752,28 @@ export function computeSubjectAttendanceSummaries(
 
   const summaries: SubjectAttendanceSummary[] = Array.from(courseMap.values())
     .map((acc) => {
-      const percentage =
-        acc.heldSessions === 0
+      const meta = portalSubjectsMap[acc.normalizedCode];
+      const isPortalSynced = Boolean(meta);
+      const isSummaryOnly =
+        Boolean(meta?.summaryOnly) && acc.heldSessions === 0;
+
+      const percentage = isSummaryOnly && meta
+        ? Math.max(
+            0,
+            Math.min(100, Math.round((100 - meta.portalAbsentPercent) * 100) / 100)
+          )
+        : acc.heldSessions === 0
           ? 100
           : Math.round((acc.attendedCount / acc.heldSessions) * 10000) / 100;
-      const riskLevel = classifyRiskLevel(percentage);
+
+      const riskLevel: AttendanceRiskLevel =
+        isPortalSynced && meta
+          ? percentage < 80 || meta.portalAbsentPercent > 20
+            ? 'xb_risk'
+            : percentage < 85 || meta.portalAbsentPercent >= 15
+              ? 'warning'
+              : 'safe'
+          : classifyRiskLevel(percentage);
 
       // Exact integer comparison against 80% (4/5): 5 * attended >= 4 * held
       const surplus = 5 * acc.attendedCount - 4 * acc.heldSessions;
@@ -714,6 +786,17 @@ export function computeSubjectAttendanceSummaries(
         riskLevel,
         canMissCount,
         needAttendCount,
+        ...(meta
+          ? {
+              portalSynced: true,
+              portalSummaryOnly: isSummaryOnly,
+              portalAbsentPercent: meta.portalAbsentPercent,
+              portalTotalAbsent: meta.totalAbsent,
+              portalTotalSession: meta.totalSession,
+              portalLatestSessionDate: meta.latestSessionDate,
+              portalSyncedAt: portalMeta?.syncedAt,
+            }
+          : {}),
       };
     })
     .sort((a, b) => a.courseCode.localeCompare(b.courseCode));

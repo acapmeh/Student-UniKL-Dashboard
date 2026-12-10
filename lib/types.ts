@@ -92,6 +92,30 @@ export interface AcademicAdvisor {
   phone: string;
 }
 
+export interface PortalSubjectMeta {
+  code: string;
+  normalizedCode: string;
+  name: string;
+  lecturer: string;
+  group?: string;
+  totalAbsent: number;
+  totalSession: number;
+  portalAbsentPercent: number;
+  recordedSessions: number;
+  attendedSessions: number;
+  latestSessionDate?: string; // YYYY-MM-DD
+  summaryOnly?: boolean;
+}
+
+export interface PortalAttendanceSyncMeta {
+  version: 1;
+  semesterCode: string;
+  semesterLabel: string;
+  studentId?: string;
+  syncedAt: string; // ISO
+  subjects: Record<string, PortalSubjectMeta>;
+}
+
 export interface Profile {
   name: string;
   studentId: string;
@@ -100,6 +124,7 @@ export interface Profile {
   currentSemester: string; // e.g. "Semester 4"
   targetCgpa: number;
   semesterStartDate?: string; // YYYY-MM-DD
+  portalAttendanceMeta?: PortalAttendanceSyncMeta | null;
   advisor?: AcademicAdvisor;
   updatedAt?: string;
 }
@@ -178,7 +203,7 @@ export type AttendanceStatus =
   | 'Medical Leave'
   | 'Cancelled';
 
-export type AttendanceSource = 'qr' | 'manual' | 'leave';
+export type AttendanceSource = 'qr' | 'manual' | 'leave' | 'portal';
 
 export interface AttendanceRecord {
   id: string;

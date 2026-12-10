@@ -433,3 +433,110 @@ test('formatAttendanceDisplayDate formats YYYY-MM-DD without timezone drift', ()
   assert.equal(formatAttendanceDisplayDate('2026-12-07'), '7 Dec 2026 (Mon)');
   assert.equal(formatAttendanceDisplayDate(''), '');
 });
+
+test('computeSubjectAttendanceSummaries uses exact UniKL Link % and Portal % Absent when portalMeta is present', () => {
+  const ikbRecords = Array.from({ length: 15 }, (_, idx) => ({
+    id: `portal-ikb-${idx}`,
+    classId: 'class-thu-1',
+    courseCode: 'IKB10304',
+    subject: 'IT SECURITY',
+    lecturer: 'DELINA BEH MEI YIN',
+    sessionDate: idx === 14 ? '2026-12-10' : `2026-10-${String(idx + 10).padStart(2, '0')}`,
+    startTime: '09:00',
+    endTime: '11:00',
+    status: idx === 7 || idx === 8 ? 'Absent' : 'Present',
+    source: 'portal',
+  }));
+  const iebRecords = Array.from({ length: 15 }, (_, idx) => ({
+    id: `portal-ieb-${idx}`,
+    classId: 'class-mon-1',
+    courseCode: 'IEB20603',
+    subject: 'DATABASE MANAGEMENT SYSTEMS',
+    lecturer: 'JAWAHIR',
+    sessionDate: idx === 14 ? '2026-12-08' : `2026-10-${String(idx + 11).padStart(2, '0')}`,
+    startTime: '09:00',
+    endTime: '11:00',
+    status: idx < 7 ? 'Present' : 'Absent',
+    source: 'portal',
+  }));
+  const postSyncQr = {
+    id: 'qr-ikb-new',
+    classId: 'class-thu-1',
+    courseCode: 'IKB10304',
+    subject: 'IT SECURITY',
+    lecturer: 'DELINA BEH MEI YIN',
+    sessionDate: '2026-12-14',
+    startTime: '09:00',
+    endTime: '11:00',
+    status: 'Present',
+    source: 'qr',
+  };
+
+  const portalMeta = {
+    version: 1,
+    semesterCode: '2026/2027-1',
+    semesterLabel: 'October 2026',
+    syncedAt: '2026-12-11T07:00:00.000Z',
+    subjects: {
+      IKB10304: {
+        code: 'IKB10304',
+        normalizedCode: 'IKB10304',
+        name: 'IT SECURITY',
+        lecturer: 'DELINA BEH MEI YIN',
+        totalAbsent: 2,
+        totalSession: 20,
+        portalAbsentPercent: 10,
+        recordedSessions: 15,
+        attendedSessions: 13,
+        latestSessionDate: '2026-12-10',
+      },
+      IEB20603: {
+        code: 'IEB20603',
+        normalizedCode: 'IEB20603',
+        name: 'DATABASE MANAGEMENT SYSTEMS',
+        lecturer: 'JAWAHIR',
+        totalAbsent: 8,
+        totalSession: 21,
+        portalAbsentPercent: 38.1,
+        recordedSessions: 15,
+        attendedSessions: 7,
+        latestSessionDate: '2026-12-08',
+      },
+    },
+  };
+
+  // Without post-sync QR: exact UniKL Link % (13/15 = 86.67%, 7/15 = 46.67%)
+  const resExact = computeSubjectAttendanceSummaries(
+    [],
+    [...ikbRecords, ...iebRecords],
+    '2026-10-12',
+    '2026-12-11',
+    portalMeta
+  );
+  const byCodeExact = Object.fromEntries(resExact.summaries.map((s) => [s.normalizedCode, s]));
+  assert.equal(byCodeExact.IKB10304.portalSynced, true);
+  assert.equal(byCodeExact.IKB10304.attendedCount, 13);
+  assert.equal(byCodeExact.IKB10304.heldSessions, 15);
+  assert.equal(byCodeExact.IKB10304.percentage, 86.67);
+  assert.equal(byCodeExact.IKB10304.portalAbsentPercent, 10);
+  assert.equal(byCodeExact.IKB10304.riskLevel, 'safe');
+
+  assert.equal(byCodeExact.IEB20603.attendedCount, 7);
+  assert.equal(byCodeExact.IEB20603.heldSessions, 15);
+  assert.equal(byCodeExact.IEB20603.percentage, 46.67);
+  assert.equal(byCodeExact.IEB20603.portalAbsentPercent, 38.1);
+  assert.equal(byCodeExact.IEB20603.riskLevel, 'xb_risk');
+
+  // With post-sync QR scan (2026-12-14 > 2026-12-10): 14/16 = 87.5%
+  const resWithQr = computeSubjectAttendanceSummaries(
+    [],
+    [...ikbRecords, postSyncQr],
+    '2026-10-12',
+    '2026-12-14',
+    portalMeta
+  );
+  const ikbQr = resWithQr.summaries.find((s) => s.normalizedCode === 'IKB10304');
+  assert.equal(ikbQr.attendedCount, 14);
+  assert.equal(ikbQr.heldSessions, 16);
+  assert.equal(ikbQr.percentage, 87.5);
+});

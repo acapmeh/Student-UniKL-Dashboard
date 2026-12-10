@@ -130,6 +130,53 @@ export function SubjectAttendanceCard({
   }, [classes, records, summary.normalizedCode]);
 
   const subjectSessions = useMemo<MergedSessionItem[]>(() => {
+    const isPortalDetailed =
+      Boolean(summary.portalSynced) && !summary.portalSummaryOnly;
+
+    if (isPortalDetailed) {
+      const latestSynced = summary.portalLatestSessionDate || '';
+      const slotMap = new Map<string, AttendanceRecord>();
+      for (const r of records) {
+        if (normalizeCourseCode(r.courseCode) !== summary.normalizedCode) continue;
+        const allowed = r.source === 'portal' || r.sessionDate > latestSynced;
+        if (!allowed) continue;
+        const slotKey = `${r.sessionDate}__${r.startTime}`;
+        const prev = slotMap.get(slotKey);
+        if (
+          !prev ||
+          (r.source === 'portal' && prev.source !== 'portal') ||
+          (r.updatedAt || '') >= (prev.updatedAt || '')
+        ) {
+          slotMap.set(slotKey, r);
+        }
+      }
+
+      const items: MergedSessionItem[] = Array.from(slotMap.entries()).map(
+        ([key, rec]) => ({
+          key: `${rec.id}__${key}`,
+          session: {
+            sessionDate: rec.sessionDate,
+            classId: rec.classId,
+            courseCode: rec.courseCode,
+            subject: rec.subject,
+            lecturer: rec.lecturer,
+            classType: rec.classType,
+            room: rec.room || '',
+            startTime: rec.startTime,
+            endTime: rec.endTime,
+          },
+          record: rec,
+        })
+      );
+
+      items.sort((a, b) => {
+        const dateCmp = b.session.sessionDate.localeCompare(a.session.sessionDate);
+        if (dateCmp !== 0) return dateCmp;
+        return b.session.startTime.localeCompare(a.session.startTime);
+      });
+      return items;
+    }
+
     const subjectClasses = classes.filter(
       (c) => normalizeCourseCode(c.code) === summary.normalizedCode
     );
@@ -197,7 +244,16 @@ export function SubjectAttendanceCard({
     });
 
     return items;
-  }, [classes, records, semesterStartDate, todayDate, summary.normalizedCode]);
+  }, [
+    classes,
+    records,
+    semesterStartDate,
+    todayDate,
+    summary.normalizedCode,
+    summary.portalSynced,
+    summary.portalSummaryOnly,
+    summary.portalLatestSessionDate,
+  ]);
 
   const risk = getRiskBadge(summary);
   const RiskIcon = risk.icon;
@@ -237,6 +293,11 @@ export function SubjectAttendanceCard({
                 <RiskIcon size={12} aria-hidden={true} />
                 <span>{risk.label}</span>
               </span>
+              {summary.portalSynced && (
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/30">
+                  {summary.portalSummaryOnly ? 'Portal Summary' : 'Portal Synced'}
+                </span>
+              )}
             </div>
 
             <h3 className="text-sm sm:text-base font-bold text-fg leading-snug break-words">
@@ -255,8 +316,27 @@ export function SubjectAttendanceCard({
                 Attendance: {summary.percentage.toFixed(2)}%
               </p>
               <p className="text-[11px] text-muted font-medium tabular-nums">
-                {summary.attendedCount} / {summary.heldSessions} sessions
+                {summary.portalSummaryOnly
+                  ? 'Based on official Portal %'
+                  : `${summary.attendedCount} / ${summary.heldSessions} sessions`}
               </p>
+              {summary.portalSynced &&
+                typeof summary.portalAbsentPercent === 'number' && (
+                  <p
+                    className={`text-[10px] font-bold tabular-nums mt-0.5 ${
+                      summary.portalAbsentPercent > 20
+                        ? 'text-rose-600 dark:text-rose-300'
+                        : summary.portalAbsentPercent >= 15
+                          ? 'text-amber-700 dark:text-amber-300'
+                          : 'text-muted'
+                    }`}
+                  >
+                    Portal Absent: {summary.portalAbsentPercent}%
+                    {summary.portalTotalSession && summary.portalTotalSession > 0
+                      ? ` (${summary.portalTotalAbsent ?? 0}/${summary.portalTotalSession})`
+                      : ''}
+                  </p>
+                )}
             </div>
             <div className="p-1.5 rounded-xl bg-bg border border-border text-muted">
               {expanded ? (
@@ -348,6 +428,16 @@ export function SubjectAttendanceCard({
                         >
                           {status}
                         </span>
+                        {record?.source === 'portal' && (
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/25">
+                            Portal
+                          </span>
+                        )}
+                        {record?.source === 'qr' && (
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-accent/15 text-accent border border-accent/25">
+                            QR
+                          </span>
+                        )}
                       </div>
 
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import {
   LayoutDashboard,
   CalendarDays,
@@ -13,6 +13,9 @@ import {
 } from 'lucide-react';
 import { DEFAULT_TASKS, storage, STORAGE_KEYS } from '@/lib/storage';
 import { TaskItem } from '@/lib/types';
+import { buildUniKlLinkLaunchPlan } from '@/lib/attendanceHelper';
+import { PENDING_OFFICIAL_SCAN_KEY } from '@/lib/portalAttendanceSync';
+import { usePwa } from '@/components/PWA/PwaProvider';
 
 interface NavTabLinkProps {
   href: string;
@@ -64,7 +67,33 @@ function NavTabLink({
 
 export function MobileBottomNav() {
   const pathname = usePathname() ?? '';
+  const router = useRouter();
+  const { platform } = usePwa();
   const [pendingTasksCount, setPendingTasksCount] = useState(0);
+
+  const handleSmartScanClick = () => {
+    try {
+      window.localStorage.setItem(
+        PENDING_OFFICIAL_SCAN_KEY,
+        JSON.stringify({ launchedAt: Date.now(), platform })
+      );
+    } catch {
+      // Ignore storage quota errors cleanly
+    }
+
+    const plan = buildUniKlLinkLaunchPlan(platform);
+    if (platform === 'android') {
+      router.push('/attendance');
+      window.location.href = plan.url;
+      return;
+    }
+    if (platform === 'ios') {
+      window.open(plan.url, '_blank', 'noopener,noreferrer');
+      router.push('/attendance');
+      return;
+    }
+    router.push('/attendance?official=1');
+  };
 
   useEffect(() => {
     const loadTasks = () => {
@@ -105,11 +134,12 @@ export function MobileBottomNav() {
         />
 
         <div className="flex items-center justify-center h-full min-h-[48px]">
-          <Link
-            href="/attendance?scan=1"
+          <button
+            type="button"
+            onClick={handleSmartScanClick}
             aria-label="Scan attendance QR code"
             aria-current={isAttendanceActive ? 'page' : undefined}
-            className={`-mt-3 h-[52px] min-w-[74px] px-4 rounded-full bg-accent text-accent-fg ring-4 ring-card shadow-[0_6px_20px_var(--color-accent-glow)] flex flex-col items-center justify-center gap-0.5 font-extrabold hover:opacity-95 transition-all ${
+            className={`-mt-3 h-[52px] min-w-[74px] px-4 rounded-full bg-accent text-accent-fg ring-4 ring-card shadow-[0_6px_20px_var(--color-accent-glow)] flex flex-col items-center justify-center gap-0.5 font-extrabold hover:opacity-95 transition-all cursor-pointer ${
               isAttendanceActive
                 ? 'brightness-110 outline outline-2 outline-accent/60 outline-offset-2'
                 : ''
@@ -119,7 +149,7 @@ export function MobileBottomNav() {
             <span className="text-[10px] font-extrabold uppercase tracking-wider leading-none">
               Scan
             </span>
-          </Link>
+          </button>
         </div>
 
         <NavTabLink

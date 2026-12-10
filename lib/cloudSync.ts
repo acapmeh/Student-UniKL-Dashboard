@@ -282,6 +282,7 @@ function toDbProfile(userId: string, profile: Profile, updatedAt: string) {
     current_semester: profile.currentSemester,
     target_cgpa: profile.targetCgpa,
     semester_start_date: profile.semesterStartDate || null,
+    portal_attendance_meta: profile.portalAttendanceMeta ?? null,
     advisor: profile.advisor || null,
     updated_at: updatedAt,
   };
@@ -1060,6 +1061,18 @@ export async function loadAndMergeProfile(userId?: string | null): Promise<Profi
     if (error || !data) return local;
 
     const remoteHadLegacy = hadLegacyAdvisorSample(data.advisor);
+    const remoteMeta =
+      (data.portal_attendance_meta as Profile['portalAttendanceMeta']) ?? null;
+    const localMeta = local.portalAttendanceMeta ?? null;
+    const resolvedPortalMeta = (() => {
+      if (localMeta && remoteMeta) {
+        return parseTimestampMs(localMeta.syncedAt) >= parseTimestampMs(remoteMeta.syncedAt)
+          ? localMeta
+          : remoteMeta;
+      }
+      return remoteMeta || localMeta || null;
+    })();
+
     const remote: Profile & { id: string } = {
       id: userId,
       name: data.name || local.name,
@@ -1069,6 +1082,7 @@ export async function loadAndMergeProfile(userId?: string | null): Promise<Profi
       currentSemester: data.current_semester || local.currentSemester,
       targetCgpa: data.target_cgpa ? parseFloat(data.target_cgpa) : local.targetCgpa,
       semesterStartDate: data.semester_start_date || local.semesterStartDate,
+      portalAttendanceMeta: resolvedPortalMeta,
       advisor: sanitizeAdvisor(data.advisor || local.advisor),
       updatedAt: data.updated_at || data.created_at,
     };
@@ -1079,6 +1093,7 @@ export async function loadAndMergeProfile(userId?: string | null): Promise<Profi
     void _id;
     const finalProfile: Profile = {
       ...cleanProfile,
+      portalAttendanceMeta: resolvedPortalMeta ?? cleanProfile.portalAttendanceMeta ?? null,
       advisor: sanitizeAdvisor(cleanProfile.advisor),
     };
     storage.set(STORAGE_KEYS.PROFILE, finalProfile);
