@@ -127,12 +127,12 @@ export function TestQrModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="test-qr-modal-title"
-      className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm animate-fadeIn"
+      className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-md rounded-3xl bg-card border border-border shadow-card overflow-hidden flex flex-col max-h-[92vh]">
+      <div className="w-full max-w-md rounded-3xl bg-card border border-border shadow-card overflow-hidden flex flex-col max-h-[88dvh]">
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-border gap-3">
           <div className="flex items-center gap-2.5 min-w-0">

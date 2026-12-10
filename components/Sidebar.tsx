@@ -68,6 +68,15 @@ export function Sidebar() {
     return () => window.removeEventListener('unikl_open_mobile_drawer', handleOpenDrawer);
   }, []);
 
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileOpen(false);
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [mobileOpen]);
+
   const navLinks = [
     {
       name: 'Dashboard',
@@ -187,8 +196,10 @@ export function Sidebar() {
           </Link>
 
           <button
+            type="button"
             onClick={() => setMobileOpen(false)}
-            className="lg:hidden ml-2 p-1.5 rounded-lg text-muted hover:text-fg hover:bg-card-hover"
+            aria-label="Close navigation menu"
+            className="lg:hidden ml-2 p-1.5 rounded-lg text-muted hover:text-fg hover:bg-card-hover cursor-pointer"
           >
             <X size={22} />
           </button>

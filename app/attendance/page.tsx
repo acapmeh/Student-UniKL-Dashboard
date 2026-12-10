@@ -279,10 +279,11 @@ export default function AttendancePage() {
   );
 
   return (
-    <div className="space-y-6 animate-fadeIn pb-12 max-w-6xl mx-auto">
-      <Suspense fallback={null}>
-        <ScanQueryWatcher onTriggerScan={openScannerFromQuery} />
-      </Suspense>
+    <>
+      <div className="space-y-6 animate-fadeIn pb-12 max-w-6xl mx-auto">
+        <Suspense fallback={null}>
+          <ScanQueryWatcher onTriggerScan={openScannerFromQuery} />
+        </Suspense>
 
       {/* Top Summary Card (UniKL Link Attendance style) */}
       <section className="rounded-3xl bg-card border border-border p-5 sm:p-6 shadow-card space-y-5">
@@ -460,8 +461,9 @@ export default function AttendancePage() {
           ))}
         </section>
       )}
+      </div>
 
-      {/* Modals */}
+      {/* Modals rendered outside fadeIn container so fixed positioning locks cleanly to viewport */}
       <QrScannerModal
         isOpen={isScannerOpen}
         classes={classes}
@@ -496,6 +498,6 @@ export default function AttendancePage() {
           setEditingTarget(null);
         }}
       />
-    </div>
+    </>
   );
 }
