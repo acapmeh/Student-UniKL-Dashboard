@@ -1,5 +1,6 @@
 import {
   Achievement,
+  AttendanceRecord,
   CalendarEvent,
   ClassEntry,
   ExamPaper,
@@ -28,6 +29,8 @@ export const STORAGE_KEYS = {
   SYNC_META: `${PREFIX}sync_meta`,
   NOTIFICATION_PREFS: `${PREFIX}notification_prefs`,
   NOTIFICATION_SENT: `${PREFIX}notification_sent`,
+  ATTENDANCE_RECORDS: `${PREFIX}attendance_records`,
+  ATTENDANCE_SETTINGS: `${PREFIX}attendance_settings`,
 };
 
 // Seed default profile data
@@ -301,6 +304,22 @@ export const DEFAULT_TASKS: TaskItem[] = [
 ];
 
 export const DEFAULT_CALENDAR_EVENTS: CalendarEvent[] = [];
+
+export const DEFAULT_ATTENDANCE_RECORDS: AttendanceRecord[] = [];
+
+/**
+ * Returns the Monday 4 weeks before `now` formatted as local `YYYY-MM-DD`.
+ */
+export function getDefaultSemesterStartDate(now: Date = new Date()): string {
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const jsDay = d.getDay();
+  const mondayOffset = jsDay === 0 ? 6 : jsDay - 1;
+  d.setDate(d.getDate() - mondayOffset - 28);
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
 
 export const storage = {
   get<T>(key: string, defaultValue: T): T {

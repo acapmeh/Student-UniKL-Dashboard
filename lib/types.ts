@@ -99,6 +99,7 @@ export interface Profile {
   program: string; // e.g. "Bachelor of Software Engineering"
   currentSemester: string; // e.g. "Semester 4"
   targetCgpa: number;
+  semesterStartDate?: string; // YYYY-MM-DD
   advisor?: AcademicAdvisor;
   updatedAt?: string;
 }
@@ -168,4 +169,36 @@ export interface StudyPlanData {
   subjects: StudyPlanSubject[];
   importedAt: string;
   updatedAt?: string;
+}
+
+export type AttendanceStatus =
+  | 'Present'
+  | 'Late'
+  | 'Absent'
+  | 'Medical Leave'
+  | 'Cancelled';
+
+export type AttendanceSource = 'qr' | 'manual' | 'leave';
+
+export interface AttendanceRecord {
+  id: string;
+  classId: string;
+  courseCode: string;
+  subject: string;
+  lecturer: string;
+  classType?: string;
+  room?: string;
+  sessionDate: string; // YYYY-MM-DD
+  startTime: string; // HH:MM
+  endTime: string; // HH:MM
+  status: AttendanceStatus;
+  source: AttendanceSource;
+  qrFingerprint?: string;
+  remark?: string;
+  scannedAt?: string;
+  updatedAt?: string;
+}
+
+export interface AttendanceSettings {
+  semesterStartDate: string; // YYYY-MM-DD
 }

@@ -4,6 +4,7 @@ import { ThemeProvider } from '@/components/ThemeProvider';
 import { AuthProvider } from '@/components/Auth/AuthProvider';
 import { LoginGate } from '@/components/Auth/LoginGate';
 import { Sidebar } from '@/components/Sidebar';
+import { MobileBottomNav } from '@/components/MobileBottomNav';
 import { NextClassTopBar } from '@/components/Dashboard/NextClassTopBar';
 import { PwaProvider } from '@/components/PWA/PwaProvider';
 import { PomodoroProvider } from '@/components/Pomodoro/PomodoroProvider';
@@ -104,6 +105,7 @@ export default function RootLayout({
                       </footer>
                     </main>
                   </div>
+                  <MobileBottomNav />
                 </PomodoroProvider>
               </LoginGate>
             </PwaProvider>

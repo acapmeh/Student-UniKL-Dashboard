@@ -3,6 +3,7 @@
 import { supabase } from './supabaseClient';
 import {
   DEFAULT_ACHIEVEMENTS,
+  DEFAULT_ATTENDANCE_RECORDS,
   DEFAULT_CALENDAR_EVENTS,
   DEFAULT_EXAMS,
   DEFAULT_PROFILE,
@@ -14,6 +15,9 @@ import {
 } from './storage';
 import {
   Achievement,
+  AttendanceRecord,
+  AttendanceSource,
+  AttendanceStatus,
   CalendarEvent,
   CalendarEventType,
   ClassEntry,
@@ -197,6 +201,88 @@ function toDbExam(userId: string, exam: ExamPaper, updatedAt: string) {
     end_time: exam.endTime,
     venue: exam.venue,
     seat_number: exam.seatNumber || null,
+    updated_at: updatedAt,
+  };
+}
+
+interface DbAttendanceRecord {
+  id: string;
+  class_id: string;
+  course_code: string;
+  subject: string;
+  lecturer: string;
+  class_type?: string | null;
+  room?: string | null;
+  session_date: string;
+  start_time: string;
+  end_time: string;
+  status: AttendanceStatus;
+  source: AttendanceSource;
+  qr_fingerprint?: string | null;
+  remark?: string | null;
+  scanned_at?: string | null;
+  updated_at?: string;
+  created_at?: string;
+}
+
+export function toDbAttendanceRecord(
+  userId: string,
+  record: AttendanceRecord,
+  updatedAt: string
+) {
+  return {
+    id: record.id,
+    user_id: userId,
+    class_id: record.classId,
+    course_code: record.courseCode,
+    subject: record.subject,
+    lecturer: record.lecturer,
+    class_type: record.classType || null,
+    room: record.room || null,
+    session_date: record.sessionDate,
+    start_time: record.startTime,
+    end_time: record.endTime,
+    status: record.status,
+    source: record.source,
+    qr_fingerprint: record.qrFingerprint || null,
+    remark: record.remark || null,
+    scanned_at: record.scannedAt || null,
+    updated_at: updatedAt,
+  };
+}
+
+export function fromDbAttendanceRecord(d: DbAttendanceRecord): AttendanceRecord {
+  return {
+    id: d.id,
+    classId: d.class_id,
+    courseCode: d.course_code,
+    subject: d.subject,
+    lecturer: d.lecturer,
+    classType: d.class_type || undefined,
+    room: d.room || undefined,
+    sessionDate: d.session_date,
+    startTime: d.start_time,
+    endTime: d.end_time,
+    status: d.status,
+    source: d.source,
+    qrFingerprint: d.qr_fingerprint || undefined,
+    remark: d.remark || undefined,
+    scannedAt: d.scanned_at || undefined,
+    updatedAt: d.updated_at || d.created_at,
+  };
+}
+
+function toDbProfile(userId: string, profile: Profile, updatedAt: string) {
+  return {
+    id: userId,
+    name: profile.name,
+    student_id: profile.studentId,
+    campus: profile.campus,
+    program: profile.program,
+    current_semester: profile.currentSemester,
+    target_cgpa: profile.targetCgpa,
+    semester_start_date: profile.semesterStartDate || null,
+    advisor: profile.advisor || null,
     updated_at: updatedAt,
   };
 }
@@ -394,19 +480,44 @@ async function executeSyncOp(userId: string, op: SyncOperation): Promise<void> {
       return;
     }
 
+    case 'attendance_records': {
+      if (op.action === 'delete') {
+        const { error } = await supabase
+          .from('attendance_records')
+          .delete()
+          .eq('id', op.recordId)
+          .eq('user_id', userId);
+        assertNoSbError(error);
+        return;
+      }
+      if (op.action === 'replace_all') {
+        const list = (op.payload as AttendanceRecord[]) || [];
+        const { error: delErr } = await supabase
+          .from('attendance_records')
+          .delete()
+          .eq('user_id', userId);
+        assertNoSbError(delErr);
+        if (list.length > 0) {
+          const { error: upErr } = await supabase
+            .from('attendance_records')
+            .upsert(list.map((r) => toDbAttendanceRecord(userId, r, r.updatedAt || ts)));
+          assertNoSbError(upErr);
+        }
+        return;
+      }
+      const record = op.payload as AttendanceRecord;
+      const { error } = await supabase
+        .from('attendance_records')
+        .upsert(toDbAttendanceRecord(userId, record, ts));
+      assertNoSbError(error);
+      return;
+    }
+
     case 'profile': {
       const profile = op.payload as Profile;
-      const { error } = await supabase.from('profiles').upsert({
-        id: userId,
-        name: profile.name,
-        student_id: profile.studentId,
-        campus: profile.campus,
-        program: profile.program,
-        current_semester: profile.currentSemester,
-        target_cgpa: profile.targetCgpa,
-        advisor: profile.advisor || null,
-        updated_at: ts,
-      });
+      const { error } = await supabase
+        .from('profiles')
+        .upsert(toDbProfile(userId, profile, ts));
       assertNoSbError(error);
       return;
     }
@@ -530,7 +641,7 @@ export async function syncRecordDelete(
  * Queues a full-collection replacement (e.g. Study Plan sync or reset) and flushes when online.
  */
 export async function syncReplaceAll<T extends { id?: string; updatedAt?: string }>(
-  entity: 'classes' | 'semesters' | 'tasks' | 'achievements',
+  entity: 'classes' | 'semesters' | 'tasks' | 'achievements' | 'attendance_records',
   items: T[],
   userId?: string | null
 ): Promise<T[]> {
@@ -957,6 +1068,7 @@ export async function loadAndMergeProfile(userId?: string | null): Promise<Profi
       program: data.program || local.program,
       currentSemester: data.current_semester || local.currentSemester,
       targetCgpa: data.target_cgpa ? parseFloat(data.target_cgpa) : local.targetCgpa,
+      semesterStartDate: data.semester_start_date || local.semesterStartDate,
       advisor: sanitizeAdvisor(data.advisor || local.advisor),
       updatedAt: data.updated_at || data.created_at,
     };
@@ -1018,6 +1130,48 @@ export async function loadAndMergeStudyPlan(
   }
 }
 
+export async function loadAndMergeAttendanceRecords(
+  userId?: string | null
+): Promise<AttendanceRecord[]> {
+  const local = storage.get<AttendanceRecord[]>(
+    STORAGE_KEYS.ATTENDANCE_RECORDS,
+    DEFAULT_ATTENDANCE_RECORDS
+  );
+  if (!userId || !isOnlineBrowser()) return local;
+
+  try {
+    await flushPendingSync(userId);
+    const { data, error } = await supabase
+      .from('attendance_records')
+      .select('*')
+      .eq('user_id', userId);
+    if (error) return local;
+
+    if (!data || data.length === 0) {
+      if (local.length > 0) {
+        const ts = nowIso();
+        const stamped = local.map((r) => ({ ...r, updatedAt: r.updatedAt || ts }));
+        await supabase
+          .from('attendance_records')
+          .upsert(stamped.map((r) => toDbAttendanceRecord(userId, r, r.updatedAt!)));
+      }
+      return local;
+    }
+
+    const remote: AttendanceRecord[] = (data as unknown as DbAttendanceRecord[]).map(
+      fromDbAttendanceRecord
+    );
+
+    const sets = extractPendingSyncSets(getSyncQueue(), 'attendance_records');
+    const merged = mergeLwwCollections(local, remote, sets);
+    storage.set(STORAGE_KEYS.ATTENDANCE_RECORDS, merged);
+    return merged;
+  } catch (err) {
+    console.warn('Offline/cloud merge fallback for attendance_records:', err);
+    return local;
+  }
+}
+
 /**
  * Reconciles all pending offline mutations and refreshes all synced entities from Supabase.
  */
@@ -1032,6 +1186,7 @@ export async function syncAllEntitiesWithCloud(userId: string): Promise<void> {
     loadAndMergeCalendarEvents(userId),
     loadAndMergeAchievements(userId),
     loadAndMergeExams(userId),
+    loadAndMergeAttendanceRecords(userId),
     loadAndMergeStudyPlan(userId),
   ]);
   setSyncMeta({ lastSyncedAt: nowIso(), lastError: null });

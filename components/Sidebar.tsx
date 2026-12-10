@@ -19,6 +19,7 @@ import {
   Sun,
   Moon,
   Download,
+  QrCode,
 } from 'lucide-react';
 import { useAuth } from './Auth/AuthProvider';
 import { DEFAULT_PROFILE, DEFAULT_TASKS, storage, STORAGE_KEYS } from '@/lib/storage';
@@ -61,6 +62,12 @@ export function Sidebar() {
     setMobileOpen(false);
   }, [pathname]);
 
+  useEffect(() => {
+    const handleOpenDrawer = () => setMobileOpen(true);
+    window.addEventListener('unikl_open_mobile_drawer', handleOpenDrawer);
+    return () => window.removeEventListener('unikl_open_mobile_drawer', handleOpenDrawer);
+  }, []);
+
   const navLinks = [
     {
       name: 'Dashboard',
@@ -73,6 +80,12 @@ export function Sidebar() {
       href: '/timetable',
       icon: CalendarDays,
       badge: 'Weekly',
+    },
+    {
+      name: 'Attendance',
+      href: '/attendance',
+      icon: QrCode,
+      badge: 'QR Scan',
     },
     {
       name: 'Tasks & Deadlines',

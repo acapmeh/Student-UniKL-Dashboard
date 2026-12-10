@@ -6,6 +6,7 @@ const RUNTIME_CACHE = `${CACHE_PREFIX}runtime-${CACHE_VERSION}`;
 const CORE_ROUTES = [
   '/',
   '/timetable/',
+  '/attendance/',
   '/tasks/',
   '/calendar/',
   '/pomodoro/',
@@ -17,6 +18,7 @@ const CORE_ROUTES = [
 const SECONDARY_ASSETS = [
   '/index.txt',
   '/timetable/index.txt',
+  '/attendance/index.txt',
   '/tasks/index.txt',
   '/calendar/index.txt',
   '/pomodoro/index.txt',
