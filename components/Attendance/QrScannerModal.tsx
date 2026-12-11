@@ -11,6 +11,10 @@ import {
   Zap,
   QrCode,
   Loader2,
+  ZoomIn,
+  ZoomOut,
+  Flashlight,
+  FlashlightOff,
 } from 'lucide-react';
 import { AttendanceRecord, ClassEntry } from '@/lib/types';
 import {
@@ -20,6 +24,16 @@ import {
   parseQrAttendancePayload,
   QrTimetableMatchResult,
 } from '@/lib/attendanceHelper';
+import {
+  CameraZoomCapabilities,
+  clampZoomValue,
+  computeDigitalCropRect,
+  computePinchZoom,
+  DEFAULT_DIGITAL_ZOOM_CAPS,
+  formatZoomLabel,
+  getZoomPresets,
+  resolveCameraZoomCapabilities,
+} from '@/lib/cameraZoomHelper';
 import { getClassTimingStatus } from '@/lib/timeUtils';
 import {
   playNotificationSound,
@@ -35,6 +49,23 @@ interface BarcodeDetectorLike {
 
 interface BarcodeDetectorConstructorLike {
   new (options?: { formats?: string[] }): BarcodeDetectorLike;
+}
+
+type ExtendedTrackCapabilities = MediaTrackCapabilities & {
+  zoom?: { min?: number; max?: number; step?: number };
+  torch?: boolean;
+};
+
+const INITIAL_ZOOM_CAPS: CameraZoomCapabilities = {
+  ...DEFAULT_DIGITAL_ZOOM_CAPS,
+  supportsTorch: false,
+};
+
+function getTouchDistance(
+  t0: { clientX: number; clientY: number },
+  t1: { clientX: number; clientY: number }
+): number {
+  return Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
 }
 
 export interface QrScannerModalProps {
@@ -121,11 +152,15 @@ export function QrScannerModal({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const videoTrackRef = useRef<MediaStreamTrack | null>(null);
   const scanTimerRef = useRef<number | null>(null);
   const isDecodingFrameRef = useRef(false);
   const detectorRef = useRef<BarcodeDetectorLike | null>(null);
   const detectorDisabledRef = useRef(false);
   const handledScanRef = useRef(false);
+  const pinchRef = useRef<{ startDist: number; startZoom: number } | null>(null);
+  const zoomApplyInFlightRef = useRef(false);
+  const pendingHardwareZoomRef = useRef<number | null>(null);
 
   const [cameraStatus, setCameraStatus] = useState<
     'starting' | 'active' | 'unavailable'
@@ -133,11 +168,30 @@ export function QrScannerModal({
   const [cameraMessage, setCameraMessage] = useState<string | null>(null);
   const [scanResult, setScanResult] = useState<ScanOutcomeState>(null);
   const [scannerEpoch, setScannerEpoch] = useState(0);
+  const [zoomCaps, setZoomCaps] = useState<CameraZoomCapabilities>(INITIAL_ZOOM_CAPS);
+  const [zoom, setZoom] = useState(1);
+  const [torchOn, setTorchOn] = useState(false);
+
+  const zoomCapsRef = useRef<CameraZoomCapabilities>(INITIAL_ZOOM_CAPS);
+  const zoomRef = useRef(1);
 
   const stopCamera = useCallback(() => {
     if (scanTimerRef.current !== null) {
       window.clearInterval(scanTimerRef.current);
       scanTimerRef.current = null;
+    }
+    const activeTrack = videoTrackRef.current;
+    if (activeTrack) {
+      try {
+        void activeTrack
+          .applyConstraints({
+            advanced: [{ torch: false }],
+          } as unknown as MediaTrackConstraints)
+          .catch(() => {});
+      } catch {
+        // Ignore torch reset errors cleanly
+      }
+      videoTrackRef.current = null;
     }
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => {
@@ -152,8 +206,72 @@ export function QrScannerModal({
     if (videoRef.current) {
       videoRef.current.srcObject = null;
     }
+    pendingHardwareZoomRef.current = null;
+    zoomApplyInFlightRef.current = false;
+    pinchRef.current = null;
     isDecodingFrameRef.current = false;
+    setTorchOn(false);
   }, []);
+
+  const flushHardwareZoom = useCallback(async () => {
+    if (zoomApplyInFlightRef.current) return;
+    zoomApplyInFlightRef.current = true;
+    try {
+      while (
+        pendingHardwareZoomRef.current !== null &&
+        videoTrackRef.current
+      ) {
+        const target = pendingHardwareZoomRef.current;
+        pendingHardwareZoomRef.current = null;
+        try {
+          await videoTrackRef.current.applyConstraints({
+            advanced: [{ zoom: target }],
+          } as unknown as MediaTrackConstraints);
+        } catch {
+          // Hardware zoom rejected at runtime — fall back to smooth center-crop digital zoom
+          const fallbackCaps: CameraZoomCapabilities = {
+            ...DEFAULT_DIGITAL_ZOOM_CAPS,
+            supportsTorch: zoomCapsRef.current.supportsTorch,
+          };
+          zoomCapsRef.current = fallbackCaps;
+          setZoomCaps(fallbackCaps);
+          pendingHardwareZoomRef.current = null;
+          break;
+        }
+      }
+    } finally {
+      zoomApplyInFlightRef.current = false;
+    }
+  }, []);
+
+  const applyZoom = useCallback(
+    (rawNextZoom: number) => {
+      const caps = zoomCapsRef.current;
+      const clamped = clampZoomValue(rawNextZoom, caps.min, caps.max, caps.step);
+      zoomRef.current = clamped;
+      setZoom(clamped);
+
+      if (caps.mode === 'hardware' && videoTrackRef.current) {
+        pendingHardwareZoomRef.current = clamped;
+        void flushHardwareZoom();
+      }
+    },
+    [flushHardwareZoom]
+  );
+
+  const handleToggleTorch = useCallback(async () => {
+    const track = videoTrackRef.current;
+    if (!track || !zoomCapsRef.current.supportsTorch) return;
+    const nextTorch = !torchOn;
+    try {
+      await track.applyConstraints({
+        advanced: [{ torch: nextTorch }],
+      } as unknown as MediaTrackConstraints);
+      setTorchOn(nextTorch);
+    } catch {
+      setTorchOn(false);
+    }
+  }, [torchOn]);
 
   const handleClose = useCallback(() => {
     stopCamera();
@@ -262,10 +380,22 @@ export function QrScannerModal({
       }
 
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: 'environment' } },
-          audio: false,
-        });
+        let stream: MediaStream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode: { ideal: 'environment' },
+              width: { ideal: 1920 },
+              height: { ideal: 1080 },
+            },
+            audio: false,
+          });
+        } catch {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: 'environment' } },
+            audio: false,
+          });
+        }
 
         if (cancelled || handledScanRef.current) {
           stream.getTracks().forEach((t) => t.stop());
@@ -273,6 +403,35 @@ export function QrScannerModal({
         }
 
         streamRef.current = stream;
+        const track = stream.getVideoTracks()[0] ?? null;
+        videoTrackRef.current = track;
+
+        let rawCaps: ExtendedTrackCapabilities | null = null;
+        if (track && typeof track.getCapabilities === 'function') {
+          try {
+            rawCaps = track.getCapabilities() as ExtendedTrackCapabilities;
+          } catch {
+            rawCaps = null;
+          }
+        }
+        const resolvedCaps = resolveCameraZoomCapabilities(rawCaps);
+        zoomCapsRef.current = resolvedCaps;
+        setZoomCaps(resolvedCaps);
+
+        const initialZoom = clampZoomValue(
+          1,
+          resolvedCaps.min,
+          resolvedCaps.max,
+          resolvedCaps.step
+        );
+        zoomRef.current = initialZoom;
+        setZoom(initialZoom);
+        setTorchOn(false);
+        if (resolvedCaps.mode === 'hardware' && track) {
+          pendingHardwareZoomRef.current = initialZoom;
+          void flushHardwareZoom();
+        }
+
         const video = videoRef.current;
         if (video) {
           video.srcObject = stream;
@@ -329,8 +488,16 @@ export function QrScannerModal({
 
           isDecodingFrameRef.current = true;
           try {
-            // 1. Native BarcodeDetector fast-path
-            if (detectorRef.current && !detectorDisabledRef.current) {
+            const activeZoom = zoomRef.current;
+            const useDigitalCrop =
+              zoomCapsRef.current.mode === 'digital' && activeZoom > 1;
+
+            // 1. Native BarcodeDetector fast-path when uncropped
+            if (
+              !useDigitalCrop &&
+              detectorRef.current &&
+              !detectorDisabledRef.current
+            ) {
               try {
                 const barcodes = await detectorRef.current.detect(videoEl);
                 const first = barcodes.find(
@@ -347,20 +514,30 @@ export function QrScannerModal({
               }
             }
 
-            // 2. Canvas + jsQR fallback (works reliably on iOS Safari & Android Chrome)
+            // 2. Canvas draw (centered 1/zoom crop for digital zoom) + BarcodeDetector/jsQR
             let canvas = canvasRef.current;
             if (!canvas) {
               canvas = document.createElement('canvas');
               canvasRef.current = canvas;
             }
 
+            const { sx, sy, sw, sh } = useDigitalCrop
+              ? computeDigitalCropRect(
+                  videoEl.videoWidth,
+                  videoEl.videoHeight,
+                  activeZoom
+                )
+              : {
+                  sx: 0,
+                  sy: 0,
+                  sw: videoEl.videoWidth,
+                  sh: videoEl.videoHeight,
+                };
+
             const maxDim = 720;
-            const scale = Math.min(
-              1,
-              maxDim / Math.max(videoEl.videoWidth, videoEl.videoHeight)
-            );
-            const targetW = Math.max(1, Math.round(videoEl.videoWidth * scale));
-            const targetH = Math.max(1, Math.round(videoEl.videoHeight * scale));
+            const scale = Math.min(1, maxDim / Math.max(sw, sh));
+            const targetW = Math.max(1, Math.round(sw * scale));
+            const targetH = Math.max(1, Math.round(sh * scale));
 
             if (canvas.width !== targetW || canvas.height !== targetH) {
               canvas.width = targetW;
@@ -370,7 +547,28 @@ export function QrScannerModal({
             const ctx = canvas.getContext('2d', { willReadFrequently: true });
             if (!ctx) return;
 
-            ctx.drawImage(videoEl, 0, 0, targetW, targetH);
+            ctx.drawImage(videoEl, sx, sy, sw, sh, 0, 0, targetW, targetH);
+
+            if (
+              useDigitalCrop &&
+              detectorRef.current &&
+              !detectorDisabledRef.current
+            ) {
+              try {
+                const croppedCodes = await detectorRef.current.detect(canvas);
+                const firstCropped = croppedCodes.find(
+                  (b) => typeof b.rawValue === 'string' && b.rawValue.trim().length > 0
+                );
+                if (firstCropped?.rawValue) {
+                  processDecodedQrText(firstCropped.rawValue);
+                  return;
+                }
+              } catch {
+                detectorDisabledRef.current = true;
+                detectorRef.current = null;
+              }
+            }
+
             const imageData = ctx.getImageData(0, 0, targetW, targetH);
             const decoded = jsQR(imageData.data, targetW, targetH, {
               inversionAttempts: 'attemptBoth',
@@ -403,7 +601,7 @@ export function QrScannerModal({
       cancelled = true;
       stopCamera();
     };
-  }, [isOpen, initialQrText, scannerEpoch, processDecodedQrText, stopCamera]);
+  }, [isOpen, initialQrText, scannerEpoch, processDecodedQrText, stopCamera, flushHardwareZoom]);
 
   const handleUploadQrImage = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -541,6 +739,47 @@ export function QrScannerModal({
     setScannerEpoch((e) => e + 1);
   };
 
+  const zoomPresets = useMemo(
+    () => getZoomPresets(zoomCaps.min, zoomCaps.max),
+    [zoomCaps.min, zoomCaps.max]
+  );
+
+  const zoomStepDelta = zoomCaps.max >= 3 ? 0.5 : 0.2;
+
+  const handleViewfinderTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (cameraStatus !== 'active' || e.touches.length !== 2) return;
+    const dist = getTouchDistance(e.touches[0], e.touches[1]);
+    if (dist > 0) {
+      pinchRef.current = { startDist: dist, startZoom: zoomRef.current };
+    }
+  };
+
+  const handleViewfinderTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (
+      cameraStatus !== 'active' ||
+      !pinchRef.current ||
+      e.touches.length !== 2
+    ) {
+      return;
+    }
+    const currentDist = getTouchDistance(e.touches[0], e.touches[1]);
+    const next = computePinchZoom(
+      pinchRef.current.startZoom,
+      pinchRef.current.startDist,
+      currentDist,
+      zoomCapsRef.current.min,
+      zoomCapsRef.current.max,
+      zoomCapsRef.current.step
+    );
+    applyZoom(next);
+  };
+
+  const handleViewfinderTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length < 2) {
+      pinchRef.current = null;
+    }
+  };
+
   const demoPreviewClass = useMemo(() => pickDemoClass(classes), [classes]);
 
   if (!isOpen) return null;
@@ -601,16 +840,62 @@ export function QrScannerModal({
         ) : (
           <div className="w-full max-w-lg mx-auto space-y-4 my-auto">
             {/* Viewfinder Frame */}
-            <div className="relative w-full aspect-[4/3] sm:aspect-video max-h-[50vh] rounded-3xl overflow-hidden bg-black border border-border shadow-card flex items-center justify-center">
+            <div
+              onTouchStart={handleViewfinderTouchStart}
+              onTouchMove={handleViewfinderTouchMove}
+              onTouchEnd={handleViewfinderTouchEnd}
+              onTouchCancel={handleViewfinderTouchEnd}
+              className={`relative w-full aspect-[4/3] sm:aspect-video max-h-[50vh] rounded-3xl overflow-hidden bg-black border border-border shadow-card flex items-center justify-center ${
+                cameraStatus === 'active' ? 'touch-none' : ''
+              }`}
+            >
               <video
                 ref={videoRef}
                 playsInline
                 muted
                 autoPlay
-                className={`w-full h-full object-cover ${
+                style={
+                  zoomCaps.mode === 'digital' && zoom > 1
+                    ? {
+                        transform: `scale(${zoom})`,
+                        transformOrigin: 'center center',
+                      }
+                    : undefined
+                }
+                className={`w-full h-full object-cover transition-transform duration-75 ${
                   cameraStatus === 'active' ? 'opacity-100' : 'opacity-0'
                 }`}
               />
+
+              {/* Live Zoom Pill & Torch Toggle */}
+              {cameraStatus === 'active' && (
+                <div className="absolute top-3 right-3 z-10 flex items-center gap-2">
+                  <span className="px-2.5 py-1 rounded-full bg-black/70 text-white text-[11px] font-extrabold tabular-nums backdrop-blur-sm border border-white/15">
+                    {formatZoomLabel(zoom)}
+                  </span>
+                  {zoomCaps.supportsTorch && (
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleTorch()}
+                      aria-label={
+                        torchOn ? 'Turn off flashlight' : 'Turn on flashlight'
+                      }
+                      aria-pressed={torchOn}
+                      className={`p-2 rounded-full border backdrop-blur-sm transition-colors cursor-pointer ${
+                        torchOn
+                          ? 'bg-accent text-accent-fg border-accent'
+                          : 'bg-black/70 text-white border-white/15 hover:bg-black/85'
+                      }`}
+                    >
+                      {torchOn ? (
+                        <FlashlightOff size={15} aria-hidden={true} />
+                      ) : (
+                        <Flashlight size={15} aria-hidden={true} />
+                      )}
+                    </button>
+                  )}
+                </div>
+              )}
 
               {/* Camera starting overlay */}
               {cameraStatus === 'starting' && (
@@ -681,10 +966,74 @@ export function QrScannerModal({
               {cameraStatus === 'active' && (
                 <div className="absolute bottom-3 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-black/70 text-white text-[11px] font-semibold flex items-center gap-1.5 backdrop-blur-sm whitespace-nowrap">
                   <Camera size={12} className="text-accent" aria-hidden={true} />
-                  <span>Align QR code inside frame</span>
+                  <span>Align QR code inside frame · Pinch to zoom</span>
                 </div>
               )}
             </div>
+
+            {/* Camera Zoom Controls (Optical Hardware or Center-Crop Digital) */}
+            {cameraStatus === 'active' && (
+              <div className="rounded-2xl bg-card border border-border p-3.5 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {zoomPresets.map((preset) => {
+                      const isSelected = Math.abs(zoom - preset) < 0.06;
+                      return (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => applyZoom(preset)}
+                          className={`px-2.5 py-1 rounded-full text-xs font-extrabold tabular-nums border transition-colors cursor-pointer ${
+                            isSelected
+                              ? 'bg-accent text-accent-fg border-accent shadow-sm'
+                              : 'bg-bg hover:bg-card-hover text-fg border-border'
+                          }`}
+                        >
+                          {formatZoomLabel(preset)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <span className="text-[11px] font-bold text-muted tabular-nums">
+                    {formatZoomLabel(zoom)} ·{' '}
+                    {zoomCaps.mode === 'hardware' ? 'Optical' : 'Digital'}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => applyZoom(zoom - zoomStepDelta)}
+                    disabled={zoom <= zoomCaps.min + 1e-4}
+                    aria-label="Zoom out"
+                    className="p-2 rounded-xl bg-bg hover:bg-card-hover border border-border text-fg disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer shrink-0"
+                  >
+                    <ZoomOut size={16} aria-hidden={true} />
+                  </button>
+
+                  <input
+                    type="range"
+                    aria-label="Camera zoom"
+                    min={zoomCaps.min}
+                    max={zoomCaps.max}
+                    step={zoomCaps.step}
+                    value={zoom}
+                    onChange={(e) => applyZoom(parseFloat(e.target.value))}
+                    className="w-full accent-[var(--color-accent)] cursor-pointer h-2"
+                  />
+
+                  <button
+                    type="button"
+                    onClick={() => applyZoom(zoom + zoomStepDelta)}
+                    disabled={zoom >= zoomCaps.max - 1e-4}
+                    aria-label="Zoom in"
+                    className="p-2 rounded-xl bg-bg hover:bg-card-hover border border-border text-fg disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer shrink-0"
+                  >
+                    <ZoomIn size={16} aria-hidden={true} />
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* Fallback & Demo Controls */}
             <div className="rounded-3xl bg-card border border-border p-4 sm:p-5 space-y-3">
