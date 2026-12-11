@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   XCircle,
@@ -14,26 +14,124 @@ import {
   User,
   MapPin,
   BookOpen,
+  Code2,
+  Copy,
+  Check,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { AttendanceRecord, ClassEntry } from '@/lib/types';
 import {
-  buildUniKlLinkLaunchPlan,
+  extractSafeHttpsUrl,
   formatAttendanceDisplayDate,
   QrMatchReason,
 } from '@/lib/attendanceHelper';
 import { formatTimeRange12h } from '@/lib/timeUtils';
-import { usePwa } from '@/components/PWA/PwaProvider';
 
 export interface AttendanceResultCardProps {
   outcome: 'success' | 'error';
   record?: AttendanceRecord | null;
   matchReason?: QrMatchReason;
   errorReason?: string;
+  rawQrText?: string;
   classes?: ClassEntry[];
   candidates?: ClassEntry[];
   onSwitchSubject?: (newClass: ClassEntry) => void;
   onDone?: () => void;
   onTryAgain?: () => void;
+}
+
+function RawQrInspector({
+  rawQrText,
+  scannedHttpsUrl,
+  scannedHost,
+}: {
+  rawQrText?: string;
+  scannedHttpsUrl: string | null;
+  scannedHost: string | null;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    setExpanded(false);
+    setCopied(false);
+  }, [rawQrText]);
+
+  if (!rawQrText && !scannedHttpsUrl) return null;
+
+  const handleCopy = async () => {
+    if (!rawQrText) return;
+    try {
+      await navigator.clipboard.writeText(rawQrText);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard unavailable cleanly ignored
+    }
+  };
+
+  return (
+    <div className="mt-4 space-y-2.5">
+      {scannedHttpsUrl && (
+        <a
+          href={scannedHttpsUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/20 border border-sky-500/35 text-sky-700 dark:text-sky-300 font-bold text-xs sm:text-sm transition-colors"
+        >
+          <ExternalLink size={15} className="shrink-0" aria-hidden={true} />
+          <span>Open Scanned Link ({scannedHost})</span>
+        </a>
+      )}
+
+      {rawQrText && (
+        <div className="rounded-2xl bg-bg/65 border border-border overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            aria-expanded={expanded}
+            className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 text-xs font-bold text-muted hover:text-fg transition-colors cursor-pointer"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <Code2 size={14} className="text-accent shrink-0" aria-hidden={true} />
+              <span>View Scanned QR Content</span>
+            </span>
+            {expanded ? (
+              <ChevronUp size={15} aria-hidden={true} />
+            ) : (
+              <ChevronDown size={15} aria-hidden={true} />
+            )}
+          </button>
+
+          {expanded && (
+            <div className="px-3.5 pb-3.5 space-y-2 border-t border-border/60 pt-2.5">
+              <pre className="text-[11px] leading-relaxed font-mono text-fg bg-card border border-border rounded-xl p-2.5 whitespace-pre-wrap break-all max-h-36 overflow-y-auto">
+                {rawQrText}
+              </pre>
+              <button
+                type="button"
+                onClick={handleCopy}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-card hover:bg-card-hover border border-border text-[11px] font-bold text-fg transition-colors cursor-pointer"
+              >
+                {copied ? (
+                  <>
+                    <Check size={13} className="text-emerald-500" aria-hidden={true} />
+                    <span>Copied Raw QR</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy size={13} className="text-accent" aria-hidden={true} />
+                    <span>Copy Raw QR</span>
+                  </>
+                )}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
 
 function isStructuredMatchReason(reason?: QrMatchReason): boolean {
@@ -49,14 +147,25 @@ export function AttendanceResultCard({
   record,
   matchReason,
   errorReason,
+  rawQrText,
   classes = [],
   candidates = [],
   onSwitchSubject,
   onDone,
   onTryAgain,
 }: AttendanceResultCardProps) {
-  const { platform } = usePwa();
-  const launchPlan = useMemo(() => buildUniKlLinkLaunchPlan(platform), [platform]);
+  const scannedHttpsUrl = useMemo(
+    () => extractSafeHttpsUrl(rawQrText || ''),
+    [rawQrText]
+  );
+  const scannedHost = useMemo(() => {
+    if (!scannedHttpsUrl) return null;
+    try {
+      return new URL(scannedHttpsUrl).hostname;
+    } catch {
+      return null;
+    }
+  }, [scannedHttpsUrl]);
 
   // Merge candidates (prioritized) and all timetable classes without duplicates
   const switchableClasses = useMemo(() => {
@@ -124,7 +233,13 @@ export function AttendanceResultCard({
           </div>
         )}
 
-        <div className="mt-6 flex flex-col gap-2.5">
+        <RawQrInspector
+          rawQrText={rawQrText}
+          scannedHttpsUrl={scannedHttpsUrl}
+          scannedHost={scannedHost}
+        />
+
+        <div className="mt-5 flex flex-col gap-2.5">
           {onTryAgain && (
             <button
               type="button"
@@ -296,6 +411,12 @@ export function AttendanceResultCard({
         </div>
       )}
 
+      <RawQrInspector
+        rawQrText={rawQrText}
+        scannedHttpsUrl={scannedHttpsUrl}
+        scannedHost={scannedHost}
+      />
+
       {/* Actions */}
       <div className="mt-5 flex flex-col gap-2.5">
         {onDone && (
@@ -308,17 +429,9 @@ export function AttendanceResultCard({
           </button>
         )}
 
-        <a
-          href={launchPlan.url}
-          {...(launchPlan.isIntent
-            ? {}
-            : { target: '_blank', rel: 'noopener noreferrer' })}
-          title={launchPlan.label}
-          className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-bg hover:bg-card-hover border border-border text-fg font-semibold text-xs sm:text-sm transition-colors"
-        >
-          <ExternalLink size={15} className="text-accent shrink-0" aria-hidden={true} />
-          <span>Open UniKL Link (Official)</span>
-        </a>
+        <p className="text-[11px] text-center text-muted leading-relaxed px-2">
+          Logged in UniKL Hub. For UniKL&apos;s official record, also scan in your UniKL Link app or sync later via <strong className="text-fg">Sync UniKL Portal</strong>.
+        </p>
       </div>
     </div>
   );

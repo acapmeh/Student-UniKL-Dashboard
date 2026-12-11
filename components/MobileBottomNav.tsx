@@ -13,9 +13,6 @@ import {
 } from 'lucide-react';
 import { DEFAULT_TASKS, storage, STORAGE_KEYS } from '@/lib/storage';
 import { TaskItem } from '@/lib/types';
-import { buildUniKlLinkLaunchPlan } from '@/lib/attendanceHelper';
-import { PENDING_OFFICIAL_SCAN_KEY } from '@/lib/portalAttendanceSync';
-import { usePwa } from '@/components/PWA/PwaProvider';
 
 interface NavTabLinkProps {
   href: string;
@@ -68,31 +65,14 @@ function NavTabLink({
 export function MobileBottomNav() {
   const pathname = usePathname() ?? '';
   const router = useRouter();
-  const { platform } = usePwa();
   const [pendingTasksCount, setPendingTasksCount] = useState(0);
 
   const handleSmartScanClick = () => {
-    try {
-      window.localStorage.setItem(
-        PENDING_OFFICIAL_SCAN_KEY,
-        JSON.stringify({ launchedAt: Date.now(), platform })
-      );
-    } catch {
-      // Ignore storage quota errors cleanly
-    }
-
-    const plan = buildUniKlLinkLaunchPlan(platform);
-    if (platform === 'android') {
-      router.push('/attendance');
-      window.location.href = plan.url;
+    if (pathname.startsWith('/attendance')) {
+      window.dispatchEvent(new Event('unikl_open_qr_scanner'));
       return;
     }
-    if (platform === 'ios') {
-      window.open(plan.url, '_blank', 'noopener,noreferrer');
-      router.push('/attendance');
-      return;
-    }
-    router.push('/attendance?official=1');
+    router.push('/attendance?scan=1');
   };
 
   useEffect(() => {

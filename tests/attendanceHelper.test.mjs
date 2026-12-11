@@ -13,6 +13,7 @@ import {
   generateScheduledSessions,
   computeSubjectAttendanceSummaries,
   buildUniKlLinkLaunchPlan,
+  extractSafeHttpsUrl,
   formatAttendanceDisplayDate,
 } from '../.tmp-test/lib/attendanceHelper.js';
 
@@ -432,6 +433,23 @@ test('formatAttendanceDisplayDate formats YYYY-MM-DD without timezone drift', ()
   assert.equal(formatAttendanceDisplayDate('2026-12-10'), '10 Dec 2026 (Thu)');
   assert.equal(formatAttendanceDisplayDate('2026-12-07'), '7 Dec 2026 (Mon)');
   assert.equal(formatAttendanceDisplayDate(''), '');
+});
+
+test('extractSafeHttpsUrl accepts only valid https URLs and rejects unsafe schemes or non-URLs', () => {
+  assert.equal(
+    extractSafeHttpsUrl('  https://online1.unikl.edu.my/att?id=1  '),
+    'https://online1.unikl.edu.my/att?id=1'
+  );
+  assert.equal(
+    extractSafeHttpsUrl('https://forms.office.com/r/abc'),
+    'https://forms.office.com/r/abc'
+  );
+  assert.equal(extractSafeHttpsUrl('http://example.com/att'), null);
+  assert.equal(extractSafeHttpsUrl('javascript:alert(1)'), null);
+  assert.equal(extractSafeHttpsUrl('data:text/html,hi'), null);
+  assert.equal(extractSafeHttpsUrl('{"app":"unikl-hub-att"}'), null);
+  assert.equal(extractSafeHttpsUrl('UNIKL-OPAQUE-123'), null);
+  assert.equal(extractSafeHttpsUrl('   '), null);
 });
 
 test('computeSubjectAttendanceSummaries uses exact UniKL Link % and Portal % Absent when portalMeta is present', () => {

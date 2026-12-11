@@ -853,6 +853,24 @@ export function buildUniKlLinkLaunchPlan(
 }
 
 /**
+ * Validates and extracts a safe HTTPS URL from scanned QR text, rejecting non-HTTPS schemes and plain text.
+ */
+export function extractSafeHttpsUrl(rawText: string): string | null {
+  if (!rawText || typeof rawText !== 'string') return null;
+  const trimmed = rawText.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' && parsed.hostname.length > 0) {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Formats a `YYYY-MM-DD` date string into `'10 Dec 2026 (Thu)'` without timezone drift.
  */
 export function formatAttendanceDisplayDate(dateStr: string): string {

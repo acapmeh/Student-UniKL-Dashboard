@@ -56,6 +56,7 @@ type ScanOutcomeState =
       record: AttendanceRecord | null;
       matchResult: QrTimetableMatchResult | null;
       errorReason?: string;
+      rawQrText?: string;
     }
   | null;
 
@@ -185,6 +186,7 @@ export function QrScannerModal({
           outcome: 'success',
           record,
           matchResult,
+          rawQrText: rawText,
         });
         return;
       }
@@ -204,6 +206,7 @@ export function QrScannerModal({
         record: null,
         matchResult,
         errorReason: reason,
+        rawQrText: rawText,
       });
     },
     [classes, notificationPrefs, onRecordAttendance, stopCamera]
@@ -528,6 +531,7 @@ export function QrScannerModal({
             entry: nextClass,
           }
         : null,
+      rawQrText: scanResult.rawQrText,
     });
   };
 
@@ -586,6 +590,7 @@ export function QrScannerModal({
               record={scanResult.record}
               matchReason={scanResult.matchResult?.matchReason}
               errorReason={scanResult.errorReason}
+              rawQrText={scanResult.rawQrText}
               classes={classes}
               candidates={scanResult.matchResult?.candidates ?? []}
               onSwitchSubject={handleSwitchSubject}
