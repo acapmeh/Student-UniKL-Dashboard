@@ -23,6 +23,7 @@ import {
   matchQrToTimetable,
   parseQrAttendancePayload,
   QrTimetableMatchResult,
+  UniKlEcitieQrMeta,
 } from '@/lib/attendanceHelper';
 import {
   CameraZoomCapabilities,
@@ -115,7 +116,8 @@ function pickDemoClass(classes: ClassEntry[]): ClassEntry | null {
 function buildQrAttendanceRecord(
   entry: ClassEntry,
   sessionDate: string,
-  fingerprint: string
+  fingerprint: string,
+  ecitieMeta?: UniKlEcitieQrMeta
 ): AttendanceRecord {
   const nowIso = new Date().toISOString();
   return {
@@ -132,6 +134,9 @@ function buildQrAttendanceRecord(
     status: 'Present',
     source: 'qr',
     qrFingerprint: fingerprint || undefined,
+    remark: ecitieMeta
+      ? `UniKL ECITIE Session #${ecitieMeta.sessionId} (${ecitieMeta.datetimeRaw})`
+      : undefined,
     scannedAt: nowIso,
     updatedAt: nowIso,
   };
@@ -291,7 +296,8 @@ export function QrScannerModal({
         const record = buildQrAttendanceRecord(
           matchResult.entry,
           matchResult.sessionDate,
-          matchResult.fingerprint
+          matchResult.fingerprint,
+          matchResult.ecitieMeta
         );
 
         if (shouldPlayNotificationSound(notificationPrefs)) {
@@ -709,7 +715,12 @@ export function QrScannerModal({
     const fingerprint =
       prevRecord?.qrFingerprint || scanResult.matchResult?.fingerprint || '';
 
-    const nextRecord = buildQrAttendanceRecord(nextClass, sessionDate, fingerprint);
+    const nextRecord = buildQrAttendanceRecord(
+      nextClass,
+      sessionDate,
+      fingerprint,
+      scanResult.matchResult?.ecitieMeta
+    );
     const replaceId =
       prevRecord && prevRecord.id !== nextRecord.id ? prevRecord.id : undefined;
 
@@ -830,6 +841,7 @@ export function QrScannerModal({
               matchReason={scanResult.matchResult?.matchReason}
               errorReason={scanResult.errorReason}
               rawQrText={scanResult.rawQrText}
+              ecitieMeta={scanResult.matchResult?.ecitieMeta}
               classes={classes}
               candidates={scanResult.matchResult?.candidates ?? []}
               onSwitchSubject={handleSwitchSubject}

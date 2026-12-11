@@ -25,6 +25,7 @@ import {
   extractSafeHttpsUrl,
   formatAttendanceDisplayDate,
   QrMatchReason,
+  UniKlEcitieQrMeta,
 } from '@/lib/attendanceHelper';
 import { formatTimeRange12h } from '@/lib/timeUtils';
 
@@ -34,6 +35,7 @@ export interface AttendanceResultCardProps {
   matchReason?: QrMatchReason;
   errorReason?: string;
   rawQrText?: string;
+  ecitieMeta?: UniKlEcitieQrMeta;
   classes?: ClassEntry[];
   candidates?: ClassEntry[];
   onSwitchSubject?: (newClass: ClassEntry) => void;
@@ -148,6 +150,7 @@ export function AttendanceResultCard({
   matchReason,
   errorReason,
   rawQrText,
+  ecitieMeta,
   classes = [],
   candidates = [],
   onSwitchSubject,
@@ -294,7 +297,17 @@ export function AttendanceResultCard({
               <span>Timetable Auto-Matched</span>
             </span>
           )}
+          {ecitieMeta && (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/30">
+              <span>UniKL ECITIE Session #{ecitieMeta.sessionId}</span>
+            </span>
+          )}
         </div>
+        {ecitieMeta && (
+          <p className="text-[11px] font-medium text-muted mt-1.5">
+            Portal QR timestamp: {ecitieMeta.datetimeRaw}
+          </p>
+        )}
       </div>
 
       {/* Details Grid */}

@@ -452,6 +452,59 @@ test('extractSafeHttpsUrl accepts only valid https URLs and rejects unsafe schem
   assert.equal(extractSafeHttpsUrl('   '), null);
 });
 
+test('parseQrAttendancePayload and matchQrToTimetable natively support UniKL ECITIE JSON QR payloads and match by QR datetime', () => {
+  const realEcitiePayload = JSON.stringify({
+    attendanceType: 'class',
+    session: '3931531',
+    datetime: '11/12/2026 10:23:32',
+  });
+
+  const parsed = parseQrAttendancePayload(realEcitiePayload);
+  assert.equal(parsed.kind, 'unikl-ecitie');
+  assert.equal(parsed.ecitie.attendanceType, 'class');
+  assert.equal(parsed.ecitie.sessionId, '3931531');
+  assert.equal(parsed.ecitie.datetimeRaw, '11/12/2026 10:23:32');
+  assert.equal(parsed.ecitie.date, '2026-12-11');
+  assert.equal(parsed.ecitie.time, '10:23');
+
+  const friClasses = [
+    ...SAMPLE_CLASSES,
+    {
+      id: 'class-fri-ieb',
+      code: 'IEB20603',
+      subject: 'DATABASE MANAGEMENT SYSTEMS',
+      classType: 'Lecture',
+      lecturer: 'JAWAHIR BINTI CHE MUSTAPHA @ YUSUF',
+      room: 'Online MS Teams',
+      day: 4, // Friday
+      startTime: '10:00',
+      endTime: '11:00',
+      color: '#93c5fd',
+    },
+    {
+      id: 'class-fri-later',
+      code: 'EIB11103',
+      subject: 'BUSINESS STATISTICS',
+      classType: 'Lecture',
+      lecturer: 'Madam Wan',
+      room: 'Room 101',
+      day: 4, // Friday
+      startTime: '15:00',
+      endTime: '17:00',
+      color: '#86efac',
+    },
+  ];
+
+  // Even when user uploads screenshot at 16:45 later that Friday, QR datetime (10:23:32) matches 10:00-11:00 live-class!
+  const afternoonNow = new Date(2026, 11, 11, 16, 45, 0);
+  const matchRes = matchQrToTimetable(parsed, friClasses, afternoonNow);
+  assert.equal(matchRes.matched, true);
+  assert.equal(matchRes.matchReason, 'live-class');
+  assert.equal(matchRes.entry?.id, 'class-fri-ieb');
+  assert.equal(matchRes.sessionDate, '2026-12-11');
+  assert.equal(matchRes.ecitieMeta?.sessionId, '3931531');
+});
+
 test('computeSubjectAttendanceSummaries uses exact UniKL Link % and Portal % Absent when portalMeta is present', () => {
   const ikbRecords = Array.from({ length: 15 }, (_, idx) => ({
     id: `portal-ikb-${idx}`,

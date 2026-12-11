@@ -31,6 +31,14 @@ const SHORT_MONTHS = [
 ];
 const SHORT_WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
+export interface UniKlEcitieQrMeta {
+  attendanceType: string; // e.g. "class"
+  sessionId: string; // e.g. "3931531"
+  datetimeRaw: string; // e.g. "11/12/2026 10:23:32"
+  date: string; // e.g. "2026-12-11"
+  time: string; // e.g. "10:23"
+}
+
 export type ParsedQrAttendance =
   | { kind: 'invalid'; reason: string }
   | {
@@ -45,6 +53,12 @@ export type ParsedQrAttendance =
       date?: string;
       startTime?: string;
       endTime?: string;
+      fingerprint: string;
+    }
+  | {
+      kind: 'unikl-ecitie';
+      rawText: string;
+      ecitie: UniKlEcitieQrMeta;
       fingerprint: string;
     }
   | {
@@ -71,6 +85,7 @@ export interface QrTimetableMatchResult {
   candidates: ClassEntry[];
   fingerprint: string;
   sessionDate: string;
+  ecitieMeta?: UniKlEcitieQrMeta;
 }
 
 export interface ScheduledClassSession {
@@ -213,8 +228,56 @@ function getMondayBasedDayFromDate(d: Date): number {
   return jsDay === 0 ? 6 : jsDay - 1;
 }
 
+function parseEcitieQrDatetime(rawDatetime: string): {
+  date: string;
+  time: string;
+  localClock: Date;
+} | null {
+  const match =
+    /^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(
+      rawDatetime.trim()
+    );
+  if (!match) return null;
+
+  const day = parseInt(match[1], 10);
+  const month = parseInt(match[2], 10);
+  const year = parseInt(match[3], 10);
+  const hour = parseInt(match[4], 10);
+  const minute = parseInt(match[5], 10);
+  const second = match[6] ? parseInt(match[6], 10) : 0;
+
+  if (
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > 31 ||
+    hour < 0 ||
+    hour > 23 ||
+    minute < 0 ||
+    minute > 59 ||
+    second < 0 ||
+    second > 59
+  ) {
+    return null;
+  }
+
+  const utcCheck = new Date(Date.UTC(year, month - 1, day));
+  if (
+    utcCheck.getUTCFullYear() !== year ||
+    utcCheck.getUTCMonth() !== month - 1 ||
+    utcCheck.getUTCDate() !== day
+  ) {
+    return null;
+  }
+
+  const date = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  const time = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+  const localClock = new Date(year, month - 1, day, hour, minute, second);
+  return { date, time, localClock };
+}
+
 /**
- * Parses raw scanned QR text into an invalid, structured, or opaque-token representation.
+ * Parses raw scanned QR text into an invalid, structured, UniKL ECITIE, or opaque-token representation.
  */
 export function parseQrAttendancePayload(rawText: string): ParsedQrAttendance {
   const trimmed = typeof rawText === 'string' ? rawText.trim() : '';
@@ -247,6 +310,31 @@ export function parseQrAttendancePayload(rawText: string): ParsedQrAttendance {
             endTime: asTrimmedString(obj.endTime),
             fingerprint,
           };
+        }
+
+        // Native UniKL ECITIE Portal QR: {"attendanceType":"class","session":"3931531","datetime":"11/12/2026 10:23:32"}
+        const attendanceType = asTrimmedString(obj.attendanceType);
+        const rawSession =
+          typeof obj.session === 'number' && Number.isFinite(obj.session)
+            ? String(obj.session)
+            : asTrimmedString(obj.session);
+        const rawDatetime = asTrimmedString(obj.datetime);
+        if (attendanceType && rawSession && rawDatetime) {
+          const dt = parseEcitieQrDatetime(rawDatetime);
+          if (dt) {
+            return {
+              kind: 'unikl-ecitie',
+              rawText: trimmed,
+              ecitie: {
+                attendanceType,
+                sessionId: rawSession,
+                datetimeRaw: rawDatetime,
+                date: dt.date,
+                time: dt.time,
+              },
+              fingerprint,
+            };
+          }
         }
       }
     } catch {
@@ -400,9 +488,19 @@ export function matchQrToTimetable(
     };
   }
 
-  // Opaque token: match against today's Mon-Fri schedule using local time windows
-  const mondayBasedDay = getMondayBasedDayFromDate(now);
-  const nowMinutes = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
+  // Native UniKL ECITIE QR or opaque token: resolve against class schedule clock
+  const ecitieMeta =
+    parsed.kind === 'unikl-ecitie' ? parsed.ecitie : undefined;
+  const parsedClock =
+    ecitieMeta && parseEcitieQrDatetime(ecitieMeta.datetimeRaw)?.localClock;
+  const effectiveNow = parsedClock || now;
+  const resolvedYmd = ecitieMeta ? ecitieMeta.date : todayYmd;
+
+  const mondayBasedDay = getMondayBasedDayFromDate(effectiveNow);
+  const nowMinutes =
+    effectiveNow.getHours() * 60 +
+    effectiveNow.getMinutes() +
+    effectiveNow.getSeconds() / 60;
 
   const todayDated =
     mondayBasedDay <= 4
@@ -427,7 +525,8 @@ export function matchQrToTimetable(
       matchReason: 'manual-select-required',
       candidates: classes,
       fingerprint: parsed.fingerprint,
-      sessionDate: todayYmd,
+      sessionDate: resolvedYmd,
+      ...(ecitieMeta ? { ecitieMeta } : {}),
     };
   }
 
@@ -444,7 +543,8 @@ export function matchQrToTimetable(
       matchReason: 'live-class',
       candidates: todayCandidates,
       fingerprint: parsed.fingerprint,
-      sessionDate: todayYmd,
+      sessionDate: resolvedYmd,
+      ...(ecitieMeta ? { ecitieMeta } : {}),
     };
   }
 
@@ -485,7 +585,8 @@ export function matchQrToTimetable(
       matchReason: bestWindow.reason,
       candidates: todayCandidates,
       fingerprint: parsed.fingerprint,
-      sessionDate: todayYmd,
+      sessionDate: resolvedYmd,
+      ...(ecitieMeta ? { ecitieMeta } : {}),
     };
   }
 
@@ -509,7 +610,8 @@ export function matchQrToTimetable(
     matchReason: 'today-nearest',
     candidates: todayCandidates,
     fingerprint: parsed.fingerprint,
-    sessionDate: todayYmd,
+    sessionDate: resolvedYmd,
+    ...(ecitieMeta ? { ecitieMeta } : {}),
   };
 }
 
