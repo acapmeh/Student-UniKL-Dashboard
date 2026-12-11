@@ -7,6 +7,7 @@ import { DEFAULT_TIMETABLE, storage, STORAGE_KEYS } from '@/lib/storage';
 import { ClassEntry } from '@/lib/types';
 import { formatTimeRange12h, getClassTimingStatus } from '@/lib/timeUtils';
 import { getWeekdayDateInfo } from '@/lib/dashboardHelper';
+import { MS_TEAMS_APP_URL } from '@/lib/teamsLauncher';
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
@@ -248,9 +249,8 @@ export function TodaySchedule() {
 
                 {item.isOnline && (
                   <a
-                    href="https://teams.microsoft.com/"
-                    target="_blank"
-                    rel="noopener noreferrer"
+                    href={MS_TEAMS_APP_URL}
+                    title="Launch Microsoft Teams App"
                     className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30 transition-colors"
                   >
                     <Video size={13} />

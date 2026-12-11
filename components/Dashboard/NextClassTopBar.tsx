@@ -8,6 +8,7 @@ import { DEFAULT_PROFILE, DEFAULT_TIMETABLE, STORAGE_KEYS, storage } from '@/lib
 import { ClassEntry, Profile } from '@/lib/types';
 import { usePomodoro } from '@/components/Pomodoro/PomodoroProvider';
 import { formatMMSS } from '@/lib/pomodoroHelper';
+import { MS_TEAMS_APP_URL } from '@/lib/teamsLauncher';
 
 interface NextClassTopBarProps {
   variant?: 'desktop' | 'mobile';
@@ -133,11 +134,9 @@ export function NextClassTopBar({
 
         {nextClass.entry.isOnline && (
           <a
-            href="https://teams.microsoft.com/"
-            target="_blank"
-            rel="noopener noreferrer"
+            href={MS_TEAMS_APP_URL}
             className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30 text-[11px] font-bold shrink-0"
-            title="Join Microsoft Teams"
+            title="Launch Microsoft Teams App"
           >
             <Video size={11} />
             <span>Teams</span>
@@ -209,9 +208,8 @@ export function NextClassTopBar({
 
               {nextClass.entry.isOnline && (
                 <a
-                  href="https://teams.microsoft.com/"
-                  target="_blank"
-                  rel="noopener noreferrer"
+                  href={MS_TEAMS_APP_URL}
+                  title="Launch Microsoft Teams App"
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30 text-xs font-bold transition-colors"
                 >
                   <Video size={13} />

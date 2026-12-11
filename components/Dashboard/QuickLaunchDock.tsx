@@ -24,6 +24,10 @@ import {
   hadLegacyAdvisorSample,
   sanitizeAdvisor,
 } from '@/lib/advisorHelper';
+import {
+  MS_TEAMS_APP_URL,
+  MS_TEAMS_WEB_FALLBACK_URL,
+} from '@/lib/teamsLauncher';
 
 export function QuickLaunchDock() {
   const [profile, setProfile] = useState<Profile>(DEFAULT_PROFILE);
@@ -136,7 +140,7 @@ export function QuickLaunchDock() {
         {/* 2. Microsoft Teams Card (Launches Installed App Directly via msteams://) */}
         <div className="group relative flex flex-col justify-between p-4 rounded-2xl bg-bg/70 hover:bg-card-hover border border-border hover:border-accent/40 shadow-xs hover:shadow-md transition-all hover:-translate-y-0.5 min-w-0">
           <a
-            href="msteams://teams.microsoft.com/"
+            href={MS_TEAMS_APP_URL}
             className="block flex-1 focus:outline-none"
           >
             <div className="flex items-center justify-between">
@@ -159,14 +163,14 @@ export function QuickLaunchDock() {
           </a>
           <div className="mt-4 pt-3 border-t border-border/60 flex items-center justify-between gap-2 text-xs">
             <a
-              href="msteams://teams.microsoft.com/"
+              href={MS_TEAMS_APP_URL}
               className="font-semibold text-accent hover:underline flex items-center gap-1"
             >
               <span>Launch Teams App</span>
               <span>→</span>
             </a>
             <a
-              href="https://teams.microsoft.com/"
+              href={MS_TEAMS_WEB_FALLBACK_URL}
               target="_blank"
               rel="noopener noreferrer"
               className="text-[11px] font-medium text-muted hover:text-fg transition-colors whitespace-nowrap"
