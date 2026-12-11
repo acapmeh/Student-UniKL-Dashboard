@@ -16,14 +16,20 @@ import {
   EyeOff,
   ArrowLeft,
   HelpCircle,
+  ShieldAlert,
+  LogOut,
+  RefreshCw,
 } from 'lucide-react';
 import {
   UNIKL_EMAIL_DOMAIN,
+  MIN_PASSWORD_LENGTH,
   cleanUniKlUsername,
   buildUniKlEmail,
   validateNewPassword,
+  validateStudentId,
   validateEmailLookupInput,
 } from '@/lib/authRecoveryHelper';
+import { PasswordStrengthMeter } from './PasswordStrengthMeter';
 
 const PROGRAMS = [
   'Bachelor of Business Administration (Hons) in Management and Entrepreneurship',
@@ -41,8 +47,12 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
     user,
     loading,
     isPasswordRecovery,
+    needsMfaVerification,
     signIn,
     signUp,
+    resendVerificationEmail,
+    verifyMfaCode,
+    signOut,
     requestPasswordReset,
     updatePassword,
     lookupMaskedEmail,
@@ -53,12 +63,18 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
   // Form states — store only the username portion (before @)
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmRegPassword, setConfirmRegPassword] = useState('');
+  const [showSignInPassword, setShowSignInPassword] = useState(false);
+  const [showRegPassword, setShowRegPassword] = useState(false);
   const [newPassword, setNewPassword] = useState('');
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [name, setName] = useState('');
   const [studentId, setStudentId] = useState('');
   const [program, setProgram] = useState('');
+  const [mfaCode, setMfaCode] = useState('');
+  const [pendingVerificationEmail, setPendingVerificationEmail] = useState<string | null>(null);
+  const [resendCooldownMsg, setResendCooldownMsg] = useState<string | null>(null);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -116,7 +132,7 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
             </span>
             <h1 className="text-2xl font-black text-white">Set New Password</h1>
             <p className="text-xs text-slate-300 mt-1">
-              Enter a new password (minimum 6 characters) for your UniKL Student Hub account.
+              Use at least {MIN_PASSWORD_LENGTH} characters with uppercase, lowercase, and numbers.
             </p>
           </div>
 
@@ -139,10 +155,10 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
                   <input
                     type={showNewPassword ? 'text' : 'password'}
                     required
-                    minLength={6}
+                    minLength={MIN_PASSWORD_LENGTH}
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="Minimum 6 characters"
+                    placeholder={`Minimum ${MIN_PASSWORD_LENGTH} characters`}
                     className="w-full pl-10 pr-10 py-2.5 rounded-xl bg-[#081226] border border-[#1B325C] text-sm text-white placeholder-slate-500 focus:outline-hidden focus:border-[#F0A71B]"
                   />
                   <button
@@ -154,6 +170,7 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
                     {showNewPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                   </button>
                 </div>
+                <PasswordStrengthMeter password={newPassword} surface="auth-dark" />
               </div>
 
               <div>
@@ -163,7 +180,7 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
                   <input
                     type={showNewPassword ? 'text' : 'password'}
                     required
-                    minLength={6}
+                    minLength={MIN_PASSWORD_LENGTH}
                     value={confirmNewPassword}
                     onChange={(e) => setConfirmNewPassword(e.target.value)}
                     placeholder="Re-enter new password"
@@ -187,6 +204,87 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
     );
   }
 
+  // If authenticated and 2FA is required, block dashboard until TOTP code is verified
+  if (user && needsMfaVerification) {
+    const handleVerifyMfa = async (e: React.FormEvent) => {
+      e.preventDefault();
+      setErrorMessage(null);
+      setIsSubmitting(true);
+      const res = await verifyMfaCode(mfaCode);
+      if (res.error) {
+        setErrorMessage(res.error);
+      } else {
+        setMfaCode('');
+      }
+      setIsSubmitting(false);
+    };
+
+    return (
+      <div className="min-h-screen bg-[#081226] text-slate-100 flex flex-col justify-center p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]">
+        <div className="max-w-md w-full mx-auto rounded-3xl bg-[#0E1D38] border border-[#1B325C] p-6 sm:p-8 shadow-2xl space-y-5">
+          <div className="text-center">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#F0A71B]/20 text-[#F0A71B] border border-[#F0A71B]/30 mb-2">
+              <ShieldAlert size={12} /> Two-Factor Verification
+            </span>
+            <h1 className="text-2xl font-black text-white">Enter Authenticator Code</h1>
+            <p className="text-xs text-slate-300 mt-1">
+              Open your authenticator app and enter the 6-digit verification code for{' '}
+              <span className="text-[#F0A71B] font-semibold">{user.email}</span>.
+            </p>
+          </div>
+
+          {errorMessage && (
+            <div className="p-3.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs font-medium">
+              {errorMessage}
+            </div>
+          )}
+
+          <form onSubmit={handleVerifyMfa} className="space-y-4">
+            <div>
+              <label className="block text-xs font-bold text-slate-300 mb-1.5">
+                6-Digit Authenticator Code
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                required
+                maxLength={6}
+                value={mfaCode}
+                onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="000000"
+                className="w-full px-4 py-3 rounded-xl bg-[#081226] border border-[#1B325C] text-center font-mono tracking-[0.4em] text-lg font-bold text-white placeholder-slate-600 focus:outline-hidden focus:border-[#F0A71B]"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={isSubmitting || mfaCode.length !== 6}
+              className="w-full py-3 rounded-xl bg-[#F0A71B] hover:bg-[#d89415] text-[#081226] font-black text-sm flex items-center justify-center gap-2 shadow-lg shadow-[#F0A71B]/20 transition-all disabled:opacity-50 cursor-pointer"
+            >
+              {isSubmitting ? 'Verifying...' : 'Verify & Unlock Dashboard'}
+              <ArrowRight size={16} />
+            </button>
+          </form>
+
+          <div className="pt-2 border-t border-[#1B325C]/80 text-center">
+            <button
+              type="button"
+              onClick={() => {
+                setErrorMessage(null);
+                setMfaCode('');
+                void signOut();
+              }}
+              className="text-xs font-bold text-slate-300 hover:text-rose-300 inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <LogOut size={13} /> Sign out and switch account
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   // If authenticated, render children (the full dashboard)
   if (user) {
     return <>{children}</>;
@@ -198,6 +296,8 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
     setResetSentEmail(null);
     setLookupResultEmail(null);
     setLookupAttempted(false);
+    setPendingVerificationEmail(null);
+    setResendCooldownMsg(null);
   };
 
   // Handle Sign In submission — sanitize and concatenate username + domain
@@ -259,25 +359,36 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
     setIsSubmitting(false);
   };
 
-  // Handle Register submission — sanitize and concatenate username + domain
+  // Handle Register submission — sanitize, validate security requirements, and register via Supabase Auth
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
+    setResendCooldownMsg(null);
 
-    if (!name.trim()) {
-      setErrorMessage('Please enter your full name.');
-      setIsSubmitting(false);
+    if (!name.trim() || name.trim().length < 3) {
+      setErrorMessage('Please enter your full name (as registered in UniKL Portal).');
       return;
     }
+
+    const sidCheck = validateStudentId(studentId);
+    if (!sidCheck.ok) {
+      setErrorMessage(sidCheck.error);
+      return;
+    }
+
     const sanitizedUser = cleanUniKlUsername(username.trim());
     if (!sanitizedUser) {
       setErrorMessage('Please enter your UniKL username.');
-      setIsSubmitting(false);
       return;
     }
     if (!program) {
       setErrorMessage('Please select your program.');
-      setIsSubmitting(false);
+      return;
+    }
+
+    const pwCheck = validateNewPassword(password, confirmRegPassword);
+    if (!pwCheck.ok) {
+      setErrorMessage(pwCheck.error);
       return;
     }
 
@@ -287,24 +398,30 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
       email: fullEmail,
       password,
       name,
-      studentId: studentId.trim() || '52213123456',
+      studentId: studentId.trim(),
       program,
     });
 
     if (res.error) {
       setErrorMessage(res.error);
+    } else if (res.needsEmailVerification) {
+      setPendingVerificationEmail(fullEmail);
+      setPassword('');
+      setConfirmRegPassword('');
     }
     setIsSubmitting(false);
   };
 
-  // Quick Demo Login Handler
-  const handleDemoLogin = async () => {
+  const handleResendVerification = async () => {
+    if (!pendingVerificationEmail) return;
     setErrorMessage(null);
+    setResendCooldownMsg(null);
     setIsSubmitting(true);
-    // Demo user was created with @siswa.unikl.edu.my — sign in directly
-    const res = await signIn('asyraf.test@siswa.unikl.edu.my', 'Password123!');
+    const res = await resendVerificationEmail(pendingVerificationEmail);
     if (res.error) {
       setErrorMessage(res.error);
+    } else {
+      setResendCooldownMsg(`Verification email re-sent to ${pendingVerificationEmail}.`);
     }
     setIsSubmitting(false);
   };
@@ -490,7 +607,9 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1.5">Full Name (as registered)</label>
+                <label className="block text-xs font-bold text-slate-300 mb-1.5">
+                  Full Name (exact match as registered)
+                </label>
                 <div className="relative">
                   <User size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
                   <input
@@ -498,10 +617,13 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
                     required
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g. Muhammad Asyraf"
+                    placeholder="e.g. Muhammad Asyraf bin Zulkifli"
                     className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#081226] border border-[#1B325C] text-sm text-white placeholder-slate-500 focus:outline-hidden focus:border-[#F0A71B]"
                   />
                 </div>
+                <p className="text-[11px] text-slate-400 mt-1">
+                  For student privacy, exact name matching is required (max 5 attempts per 15 minutes).
+                </p>
               </div>
 
               {lookupAttempted && (
@@ -603,13 +725,22 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
                 <div className="relative">
                   <Lock size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
                   <input
-                    type="password"
+                    type={showSignInPassword ? 'text' : 'password'}
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••••••"
-                    className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#081226] border border-[#1B325C] text-sm text-white placeholder-slate-500 focus:outline-hidden focus:border-[#F0A71B] transition-colors"
+                    autoComplete="current-password"
+                    className="w-full pl-10 pr-10 py-2.5 rounded-xl bg-[#081226] border border-[#1B325C] text-sm text-white placeholder-slate-500 focus:outline-hidden focus:border-[#F0A71B] transition-colors"
                   />
+                  <button
+                    type="button"
+                    onClick={() => setShowSignInPassword((v) => !v)}
+                    aria-label={showSignInPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
+                  >
+                    {showSignInPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
                 </div>
                 <div className="mt-2 flex items-center justify-between text-xs">
                   <button
@@ -637,19 +768,58 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
                 {isSubmitting ? 'Signing In...' : 'Sign In to Dashboard'}
                 <ArrowRight size={16} />
               </button>
+            </form>
+          ) : pendingVerificationEmail ? (
+            /* ══════════ EMAIL VERIFICATION PROMPT ══════════ */
+            <div className="space-y-4 py-2">
+              <div className="p-4 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 space-y-2 text-center">
+                <div className="w-11 h-11 rounded-2xl bg-emerald-500/20 text-emerald-300 flex items-center justify-center mx-auto">
+                  <MailCheck size={22} />
+                </div>
+                <h2 className="text-base font-black text-white">Verify Your UniKL Email</h2>
+                <p className="text-xs text-slate-200 leading-relaxed">
+                  We sent a confirmation link to{' '}
+                  <span className="font-mono font-bold text-[#F0A71B]">
+                    {pendingVerificationEmail}
+                  </span>
+                  . Click the link in your UniKL Outlook inbox to activate your account, then sign in.
+                </p>
+              </div>
 
-              {/* 1-Click Demo Login Helper */}
-              <div className="pt-3 border-t border-[#1B325C]/80 text-center">
+              {resendCooldownMsg && (
+                <div className="p-3 rounded-xl bg-[#081226] border border-[#1B325C] text-emerald-300 text-xs font-medium text-center">
+                  {resendCooldownMsg}
+                </div>
+              )}
+
+              <div className="p-3.5 rounded-xl bg-[#081226]/90 border border-[#1B325C] text-[11px] text-slate-300 leading-relaxed">
+                Check your <strong>Junk / Spam</strong> folder if you do not see the email within 1–2 minutes.
+              </div>
+
+              <div className="flex flex-col gap-2">
                 <button
                   type="button"
-                  onClick={handleDemoLogin}
+                  onClick={handleResendVerification}
                   disabled={isSubmitting}
-                  className="text-xs font-bold text-[#F0A71B] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                  className="w-full py-2.5 rounded-xl bg-[#1B325C] hover:bg-[#244075] text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
                 >
-                  ⚡ Quick Demo Login (Asyraf Zulkifli)
+                  <RefreshCw size={14} className={isSubmitting ? 'animate-spin' : ''} />
+                  {isSubmitting ? 'Re-sending...' : 'Resend Verification Email'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPendingVerificationEmail(null);
+                    setTab('signin');
+                    setErrorMessage(null);
+                  }}
+                  className="w-full py-2.5 rounded-xl bg-[#F0A71B] hover:bg-[#d89415] text-[#081226] font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  Go to Sign In
+                  <ArrowRight size={14} />
                 </button>
               </div>
-            </form>
+            </div>
           ) : (
             /* ══════════ REGISTRATION FORM ══════════ */
             <form onSubmit={handleRegister} className="space-y-3.5">
@@ -664,21 +834,22 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
                     required
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g. Asyraf Zulkifli"
+                    placeholder="e.g. Muhammad Asyraf bin Zulkifli"
                     className="w-full pl-9 pr-3 py-2 rounded-xl bg-[#081226] border border-[#1B325C] text-xs text-white placeholder-slate-500 focus:outline-hidden focus:border-[#F0A71B]"
                   />
                 </div>
               </div>
 
-              {/* Student ID — full width */}
+              {/* Student ID — numeric UniKL ID */}
               <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1">Student ID</label>
+                <label className="block text-xs font-bold text-slate-300 mb-1">Student ID (8–15 digits)</label>
                 <input
                   type="text"
+                  inputMode="numeric"
                   required
                   value={studentId}
-                  onChange={(e) => setStudentId(e.target.value)}
-                  placeholder="52213123456"
+                  onChange={(e) => setStudentId(e.target.value.replace(/\D/g, '').slice(0, 15))}
+                  placeholder="e.g. 52213123456"
                   className="w-full px-3 py-2 rounded-xl bg-[#081226] border border-[#1B325C] text-xs text-white placeholder-slate-500 focus:outline-hidden focus:border-[#F0A71B]"
                 />
               </div>
@@ -737,18 +908,46 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
                 </div>
               </div>
 
-              {/* Password */}
+              {/* Password + Strength Meter */}
               <div>
                 <label className="block text-xs font-bold text-slate-300 mb-1">Create Password</label>
                 <div className="relative">
                   <Lock size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                   <input
-                    type="password"
+                    type={showRegPassword ? 'text' : 'password'}
                     required
-                    minLength={6}
+                    minLength={MIN_PASSWORD_LENGTH}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Minimum 6 characters"
+                    placeholder={`Minimum ${MIN_PASSWORD_LENGTH} characters`}
+                    autoComplete="new-password"
+                    className="w-full pl-9 pr-9 py-2 rounded-xl bg-[#081226] border border-[#1B325C] text-xs text-white placeholder-slate-500 focus:outline-hidden focus:border-[#F0A71B]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowRegPassword((v) => !v)}
+                    aria-label={showRegPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
+                  >
+                    {showRegPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                </div>
+                <PasswordStrengthMeter password={password} surface="auth-dark" />
+              </div>
+
+              {/* Confirm Password */}
+              <div>
+                <label className="block text-xs font-bold text-slate-300 mb-1">Confirm Password</label>
+                <div className="relative">
+                  <Lock size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type={showRegPassword ? 'text' : 'password'}
+                    required
+                    minLength={MIN_PASSWORD_LENGTH}
+                    value={confirmRegPassword}
+                    onChange={(e) => setConfirmRegPassword(e.target.value)}
+                    placeholder="Re-enter password"
+                    autoComplete="new-password"
                     className="w-full pl-9 pr-3 py-2 rounded-xl bg-[#081226] border border-[#1B325C] text-xs text-white placeholder-slate-500 focus:outline-hidden focus:border-[#F0A71B]"
                   />
                 </div>
@@ -759,7 +958,7 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
                 disabled={isSubmitting}
                 className="w-full py-2.5 rounded-xl bg-[#F0A71B] hover:bg-[#d89415] text-[#081226] font-black text-xs flex items-center justify-center gap-1.5 shadow-lg shadow-[#F0A71B]/20 transition-all disabled:opacity-50 mt-2 cursor-pointer"
               >
-                {isSubmitting ? 'Registering...' : 'Register & Enter Portal'}
+                {isSubmitting ? 'Creating Account...' : 'Register & Verify Email'}
                 <ArrowRight size={15} />
               </button>
             </form>

@@ -20,6 +20,7 @@ import {
   Moon,
   Download,
   QrCode,
+  Compass,
 } from 'lucide-react';
 import { useAuth } from './Auth/AuthProvider';
 import { DEFAULT_PROFILE, DEFAULT_TASKS, storage, STORAGE_KEYS } from '@/lib/storage';
@@ -285,6 +286,18 @@ export function Sidebar() {
 
         {/* Footer Profile Mini Card */}
         <div className="p-4 border-t border-border bg-card space-y-2">
+          <button
+            type="button"
+            onClick={() => {
+              setMobileOpen(false);
+              window.dispatchEvent(new Event('unikl_open_onboarding_tour'));
+            }}
+            className="w-full py-2.5 px-3 rounded-2xl bg-card hover:bg-card-hover text-muted hover:text-fg border border-border text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+          >
+            <Compass size={15} className="text-accent" />
+            App Guide
+          </button>
+
           <button
             type="button"
             onClick={() => {

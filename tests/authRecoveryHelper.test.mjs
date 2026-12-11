@@ -2,15 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   UNIKL_EMAIL_DOMAIN,
+  MIN_PASSWORD_LENGTH,
   cleanUniKlUsername,
   buildUniKlEmail,
   maskEmailAddress,
+  evaluatePasswordStrength,
   validateNewPassword,
+  validateStudentId,
   validateEmailLookupInput,
 } from '../.tmp-test/lib/authRecoveryHelper.js';
 
 test('cleanUniKlUsername strips whitespace and @domain suffix safely', () => {
   assert.equal(UNIKL_EMAIL_DOMAIN, '@s.unikl.edu.my');
+  assert.equal(MIN_PASSWORD_LENGTH, 8);
   assert.equal(cleanUniKlUsername('  asyraf.zulkifli03@s.unikl.edu.my '), 'asyraf.zulkifli03');
   assert.equal(cleanUniKlUsername('ali abu@unikl.edu.my'), 'aliabu');
   assert.equal(cleanUniKlUsername(''), '');
@@ -29,14 +33,51 @@ test('maskEmailAddress masks normal, short, and invalid emails safely', () => {
   assert.equal(maskEmailAddress(''), '');
 });
 
-test('validateNewPassword enforces minimum 6 characters and matching confirmation', () => {
+test('evaluatePasswordStrength scores short, weak, fair, strong, and very strong passwords accurately', () => {
+  const shortRes = evaluatePasswordStrength('Ab12345');
+  assert.equal(shortRes.score, 0);
+  assert.equal(shortRes.label, 'Too short');
+  assert.equal(shortRes.meetsMinimum, false);
+
+  const weakRes = evaluatePasswordStrength('abcdefgh');
+  assert.equal(weakRes.score, 1);
+  assert.equal(weakRes.label, 'Weak');
+  assert.equal(weakRes.meetsMinimum, false);
+
+  const fairRes = evaluatePasswordStrength('abcdef12');
+  assert.equal(fairRes.score, 2);
+  assert.equal(fairRes.label, 'Fair');
+  assert.equal(fairRes.meetsMinimum, false);
+
+  const strongRes = evaluatePasswordStrength('Abcdef12');
+  assert.equal(strongRes.score, 3);
+  assert.equal(strongRes.label, 'Strong');
+  assert.equal(strongRes.meetsMinimum, true);
+
+  const veryStrongRes = evaluatePasswordStrength('UniKL#Secure2026');
+  assert.equal(veryStrongRes.score, 4);
+  assert.equal(veryStrongRes.label, 'Very strong');
+  assert.equal(veryStrongRes.meetsMinimum, true);
+});
+
+test('validateNewPassword enforces minimum 8 characters, mixed complexity, and matching confirmation', () => {
   assert.equal(validateNewPassword('', '').ok, false);
-  assert.equal(validateNewPassword('12345', '12345').ok, false);
-  assert.equal(validateNewPassword('secret12', 'secret99').ok, false);
-  assert.deepEqual(validateNewPassword('secret12', 'secret12'), {
+  assert.equal(validateNewPassword('Ab12345', 'Ab12345').ok, false);
+  assert.equal(validateNewPassword('lowercase1', 'lowercase1').ok, false);
+  assert.equal(validateNewPassword('UPPERCASE1', 'UPPERCASE1').ok, false);
+  assert.equal(validateNewPassword('NoNumbersHere', 'NoNumbersHere').ok, false);
+  assert.equal(validateNewPassword('Secret12', 'Secret99').ok, false);
+  assert.deepEqual(validateNewPassword('Secret12', 'Secret12'), {
     ok: true,
     error: null,
   });
+});
+
+test('validateStudentId enforces 8 to 15 numeric digits', () => {
+  assert.equal(validateStudentId('').ok, false);
+  assert.equal(validateStudentId('1234567').ok, false);
+  assert.equal(validateStudentId('52213123abc').ok, false);
+  assert.deepEqual(validateStudentId(' 62218125011 '), { ok: true, error: null });
 });
 
 test('validateEmailLookupInput requires at least 5-char Student ID and 3-char Full Name', () => {

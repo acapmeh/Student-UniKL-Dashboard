@@ -31,6 +31,7 @@ export const STORAGE_KEYS = {
   NOTIFICATION_SENT: `${PREFIX}notification_sent`,
   ATTENDANCE_RECORDS: `${PREFIX}attendance_records`,
   ATTENDANCE_SETTINGS: `${PREFIX}attendance_settings`,
+  ONBOARDING_DISMISSED: 'unikl_onboarding_dismissed',
 };
 
 // Seed default profile data
@@ -354,6 +355,27 @@ export const storage = {
       window.dispatchEvent(new Event('dashboard_storage_update'));
     } catch (err) {
       console.error(`Error removing localStorage key "${key}":`, err);
+    }
+  },
+
+  /**
+   * Clears all user-scoped cached data on sign-out while keeping UI theme choice.
+   */
+  clearUserData(): void {
+    if (typeof window === 'undefined') return;
+    try {
+      const preservedTheme = window.localStorage.getItem(STORAGE_KEYS.THEME);
+      for (const key of Object.values(STORAGE_KEYS)) {
+        if (key !== STORAGE_KEYS.THEME) {
+          window.localStorage.removeItem(key);
+        }
+      }
+      if (preservedTheme !== null) {
+        window.localStorage.setItem(STORAGE_KEYS.THEME, preservedTheme);
+      }
+      window.dispatchEvent(new Event('dashboard_storage_update'));
+    } catch (err) {
+      console.error('Error clearing user localStorage data:', err);
     }
   },
 };

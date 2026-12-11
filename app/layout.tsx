@@ -8,6 +8,7 @@ import { MobileBottomNav } from '@/components/MobileBottomNav';
 import { NextClassTopBar } from '@/components/Dashboard/NextClassTopBar';
 import { PwaProvider } from '@/components/PWA/PwaProvider';
 import { PomodoroProvider } from '@/components/Pomodoro/PomodoroProvider';
+import { WelcomeTourModal } from '@/components/Onboarding/WelcomeTourModal';
 
 export const viewport: Viewport = {
   width: 'device-width',
@@ -106,6 +107,7 @@ export default function RootLayout({
                     </main>
                   </div>
                   <MobileBottomNav />
+                  <WelcomeTourModal />
                 </PomodoroProvider>
               </LoginGate>
             </PwaProvider>

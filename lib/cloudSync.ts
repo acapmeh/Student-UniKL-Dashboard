@@ -283,6 +283,7 @@ function toDbProfile(userId: string, profile: Profile, updatedAt: string) {
     target_cgpa: profile.targetCgpa,
     semester_start_date: profile.semesterStartDate || null,
     portal_attendance_meta: profile.portalAttendanceMeta ?? null,
+    onboarding_completed: Boolean(profile.onboardingCompleted),
     advisor: profile.advisor || null,
     updated_at: updatedAt,
   };
@@ -1073,6 +1074,13 @@ export async function loadAndMergeProfile(userId?: string | null): Promise<Profi
       return remoteMeta || localMeta || null;
     })();
 
+    const resolvedOnboardingCompleted =
+      data.onboarding_completed === true || local.onboardingCompleted === true
+        ? true
+        : data.onboarding_completed === false
+        ? false
+        : local.onboardingCompleted;
+
     const remote: Profile & { id: string } = {
       id: userId,
       name: data.name || local.name,
@@ -1083,6 +1091,7 @@ export async function loadAndMergeProfile(userId?: string | null): Promise<Profi
       targetCgpa: data.target_cgpa ? parseFloat(data.target_cgpa) : local.targetCgpa,
       semesterStartDate: data.semester_start_date || local.semesterStartDate,
       portalAttendanceMeta: resolvedPortalMeta,
+      onboardingCompleted: resolvedOnboardingCompleted,
       advisor: sanitizeAdvisor(data.advisor || local.advisor),
       updatedAt: data.updated_at || data.created_at,
     };
@@ -1094,6 +1103,7 @@ export async function loadAndMergeProfile(userId?: string | null): Promise<Profi
     const finalProfile: Profile = {
       ...cleanProfile,
       portalAttendanceMeta: resolvedPortalMeta ?? cleanProfile.portalAttendanceMeta ?? null,
+      onboardingCompleted: resolvedOnboardingCompleted,
       advisor: sanitizeAdvisor(cleanProfile.advisor),
     };
     storage.set(STORAGE_KEYS.PROFILE, finalProfile);

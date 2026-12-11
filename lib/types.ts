@@ -125,6 +125,7 @@ export interface Profile {
   targetCgpa: number;
   semesterStartDate?: string; // YYYY-MM-DD
   portalAttendanceMeta?: PortalAttendanceSyncMeta | null;
+  onboardingCompleted?: boolean;
   advisor?: AcademicAdvisor;
   updatedAt?: string;
 }
