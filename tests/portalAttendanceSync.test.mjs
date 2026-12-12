@@ -146,7 +146,7 @@ test('encodePortalSyncPayload and decodePortalSyncPayload round-trip UTF-8 strin
   assert.ok(decodedPrefixed);
   assert.equal(decodedPrefixed.subjects[0].code, 'IKB10304');
 
-  const decodedHash = decodePortalSyncPayload(`https://student-unikl-dashboard.netlify.app/attendance/#portal-sync=${token}`);
+  const decodedHash = decodePortalSyncPayload(`https://unikl-hub.vercel.app/attendance/#portal-sync=${token}`);
   assert.ok(decodedHash);
   assert.equal(decodedHash.subjects[1].code, 'IEB20603');
 
@@ -322,9 +322,9 @@ test('mergePortalSyncWithRecords applies Smart Merge, preserves remarks & post-s
 });
 
 test('buildPortalSyncBookmarklet generates compact javascript URL targeting UniKL Hub', () => {
-  const code = buildPortalSyncBookmarklet('https://student-unikl-dashboard.netlify.app');
+  const code = buildPortalSyncBookmarklet('https://unikl-hub.vercel.app');
   assert.ok(code.startsWith('javascript:'));
-  assert.ok(code.includes('https://student-unikl-dashboard.netlify.app/attendance/#portal-sync='));
+  assert.ok(code.includes('https://unikl-hub.vercel.app/attendance/#portal-sync='));
   assert.ok(code.includes('studAttendance.htm'));
   assert.ok(code.includes('action=statistic'));
   assert.ok(code.length < 4096, `Bookmarklet too long: ${code.length}`);

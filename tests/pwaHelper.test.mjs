@@ -10,7 +10,7 @@ import {
   applyServiceWorkerUpdate,
 } from '../.tmp-test/lib/pwaHelper.js';
 
-const APP_ORIGIN = 'https://student-unikl-dashboard.netlify.app';
+const APP_ORIGIN = 'https://unikl-hub.vercel.app';
 
 test('detectInstallPlatform identifies iPhone, iPadOS touch Macintosh, Android, and Desktop platforms', () => {
   const iphoneUa =

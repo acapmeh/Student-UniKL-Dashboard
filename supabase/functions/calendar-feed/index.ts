@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
-const ICS_DOMAIN = "student-unikl-dashboard.netlify.app";
+const ICS_DOMAIN = "unikl-hub.vercel.app";
 const MYT_OFFSET_MINUTES = 8 * 60;
 
 interface DbCalendarEvent {

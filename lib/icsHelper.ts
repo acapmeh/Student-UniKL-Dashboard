@@ -1,7 +1,7 @@
 import type { CalendarEvent, ExamPaper, TaskItem } from './types';
 import { parseTimeToMinutes } from './timeUtils.js';
 
-const ICS_DOMAIN = 'student-unikl-dashboard.netlify.app';
+const ICS_DOMAIN = 'unikl-hub.vercel.app';
 const MYT_OFFSET_MINUTES = 8 * 60;
 
 export type IcsCalendarItem =

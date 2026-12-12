@@ -52,7 +52,7 @@ test('buildVEventFromCalendarEvent converts MYT timed event to UTC with 1d and 1
 
   assert.ok(lines.includes('BEGIN:VEVENT'));
   assert.ok(lines.includes('END:VEVENT'));
-  assert.ok(lines.includes('UID:unikl-event-ev-101@student-unikl-dashboard.netlify.app'));
+  assert.ok(lines.includes('UID:unikl-event-ev-101@unikl-hub.vercel.app'));
   assert.ok(lines.includes('DTSTART:20261215T060000Z'));
   assert.ok(lines.includes('DTEND:20261215T073000Z'));
   assert.ok(block.includes('SUMMARY:FYP Proposal Defence\\; Group A'));
@@ -94,7 +94,7 @@ test('buildVEventFromTask handles timed due dates and untimed all-day due dates'
   };
 
   const timedBlock = buildVEventFromTask(timedTask, NOW_ISO).join('\r\n');
-  assert.ok(timedBlock.includes('UID:unikl-task-task-1@student-unikl-dashboard.netlify.app'));
+  assert.ok(timedBlock.includes('UID:unikl-task-task-1@unikl-hub.vercel.app'));
   assert.ok(timedBlock.includes('SUMMARY:[Assignment] CSD 201 · Database ERD Report'));
   assert.ok(timedBlock.includes('DTSTART:20261218T145900Z'));
   assert.ok(timedBlock.includes('DTEND:20261218T155900Z'));
@@ -128,7 +128,7 @@ test('buildVEventFromExam converts MYT exam window to UTC and formats venue and 
   };
 
   const block = buildVEventFromExam(exam, NOW_ISO).join('\r\n');
-  assert.ok(block.includes('UID:unikl-exam-exam-9@student-unikl-dashboard.netlify.app'));
+  assert.ok(block.includes('UID:unikl-exam-exam-9@unikl-hub.vercel.app'));
   assert.ok(block.includes('SUMMARY:[Exam] IKB 10304 · Islamic Finance'));
   assert.ok(block.includes('DTSTART:20270112T010000Z'));
   assert.ok(block.includes('DTEND:20270112T033000Z'));

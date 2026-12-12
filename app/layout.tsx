@@ -19,7 +19,7 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  metadataBase: new URL('https://student-unikl-dashboard.netlify.app'),
+  metadataBase: new URL('https://unikl-hub.vercel.app'),
   title: 'UniKL Student Dashboard — Academic & Timetable Hub',
   description: 'Personal university student dashboard for timetable, GPA/CGPA results, and achievements.',
   manifest: '/manifest.webmanifest',
@@ -42,12 +42,12 @@ export const metadata: Metadata = {
   openGraph: {
     title: 'UniKL Student Dashboard — Academic & Timetable Hub',
     description: 'Personal university student dashboard for timetable, GPA/CGPA results, and achievements.',
-    url: 'https://student-unikl-dashboard.netlify.app',
+    url: 'https://unikl-hub.vercel.app',
     siteName: 'UniKL Student Dashboard',
     images: [
       {
         url: '/og-image-v2.jpg',
-        secureUrl: 'https://student-unikl-dashboard.netlify.app/og-image-v2.jpg',
+        secureUrl: 'https://unikl-hub.vercel.app/og-image-v2.jpg',
         type: 'image/jpeg',
         width: 1200,
         height: 630,

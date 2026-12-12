@@ -3,7 +3,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 import webpush from "npm:web-push@3.6.7";
 
 const MYT_OFFSET_MS = 8 * 60 * 60 * 1000;
-const VAPID_SUBJECT = "https://student-unikl-dashboard.netlify.app";
+const VAPID_SUBJECT = "https://unikl-hub.vercel.app";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",

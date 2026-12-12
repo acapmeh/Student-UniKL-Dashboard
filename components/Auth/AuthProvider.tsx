@@ -42,7 +42,7 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 function getAuthRedirectUrl(): string {
   return typeof window !== 'undefined'
     ? `${window.location.origin}/`
-    : 'https://student-unikl-dashboard.netlify.app/';
+    : 'https://unikl-hub.vercel.app/';
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {

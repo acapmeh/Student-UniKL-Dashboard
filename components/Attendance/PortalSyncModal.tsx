@@ -83,7 +83,7 @@ export function PortalSyncModal({
   const [copiedCode, setCopiedCode] = useState(false);
   const [dragHint, setDragHint] = useState<string | null>(null);
   const [hubOrigin, setHubOrigin] = useState(
-    'https://student-unikl-dashboard.netlify.app'
+    'https://unikl-hub.vercel.app'
   );
   const bookmarkletAnchorRef = useRef<HTMLAnchorElement | null>(null);
 
