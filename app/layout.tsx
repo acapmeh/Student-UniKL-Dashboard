@@ -46,8 +46,8 @@ export const metadata: Metadata = {
     siteName: 'UniKL Student Dashboard',
     images: [
       {
-        url: '/og-image-v2.jpg',
-        secureUrl: 'https://unikl-hub.vercel.app/og-image-v2.jpg',
+        url: '/og-image-v3.jpg',
+        secureUrl: 'https://unikl-hub.vercel.app/og-image-v3.jpg',
         type: 'image/jpeg',
         width: 1200,
         height: 630,
@@ -60,7 +60,7 @@ export const metadata: Metadata = {
     card: 'summary_large_image',
     title: 'UniKL Student Dashboard — Academic & Timetable Hub',
     description: 'Personal university student dashboard for timetable, GPA/CGPA results, and achievements.',
-    images: ['/og-image-v2.jpg'],
+    images: ['/og-image-v3.jpg'],
   },
 };
 
