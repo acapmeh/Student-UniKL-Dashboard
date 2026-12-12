@@ -41,6 +41,7 @@ import {
   SyncEntityType,
   SyncOperation,
 } from './offlineSync';
+import { reconcileSemestersWithCloud } from './semesterSyncHelper';
 import type { NotificationPreferences } from './notificationHelper';
 import type { SerializedPushSubscription } from './pushHelper';
 import { hadLegacyAdvisorSample, sanitizeAdvisor } from './advisorHelper';
@@ -788,7 +789,7 @@ export async function loadAndMergeSemesters(userId?: string | null): Promise<Sem
       return local;
     }
 
-    const merged = mergeLwwCollections(local, remote, sets);
+    const merged = reconcileSemestersWithCloud(local, remote, sets);
     storage.set(STORAGE_KEYS.RESULTS, merged);
     return merged;
   } catch (err) {

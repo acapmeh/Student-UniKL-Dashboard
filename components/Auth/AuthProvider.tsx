@@ -177,6 +177,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  // Re-sync cloud entities whenever the phone/tablet/laptop app returns to the foreground
+  useEffect(() => {
+    if (!user || needsMfaVerification || typeof window === 'undefined') return;
+    let lastForegroundSync = 0;
+
+    const triggerForegroundSync = () => {
+      if (document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      if (now - lastForegroundSync < 15_000) return;
+      lastForegroundSync = now;
+      void syncAllEntitiesWithCloud(user.id);
+    };
+
+    window.addEventListener('focus', triggerForegroundSync);
+    document.addEventListener('visibilitychange', triggerForegroundSync);
+    return () => {
+      window.removeEventListener('focus', triggerForegroundSync);
+      document.removeEventListener('visibilitychange', triggerForegroundSync);
+    };
+  }, [user, needsMfaVerification]);
+
   const signIn = async (email: string, password: string) => {
     try {
       const { data, error } = await supabase.auth.signInWithPassword({
