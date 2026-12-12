@@ -116,6 +116,13 @@ export interface PortalAttendanceSyncMeta {
   subjects: Record<string, PortalSubjectMeta>;
 }
 
+export type PreferredAiProvider =
+  | 'gemini'
+  | 'chatgpt'
+  | 'claude'
+  | 'perplexity'
+  | 'copilot';
+
 export interface Profile {
   name: string;
   studentId: string;
@@ -126,6 +133,7 @@ export interface Profile {
   semesterStartDate?: string; // YYYY-MM-DD
   portalAttendanceMeta?: PortalAttendanceSyncMeta | null;
   onboardingCompleted?: boolean;
+  preferredAi?: PreferredAiProvider;
   advisor?: AcademicAdvisor;
   updatedAt?: string;
 }

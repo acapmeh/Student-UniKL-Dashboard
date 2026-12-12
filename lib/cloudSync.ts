@@ -285,6 +285,7 @@ function toDbProfile(userId: string, profile: Profile, updatedAt: string) {
     semester_start_date: profile.semesterStartDate || null,
     portal_attendance_meta: profile.portalAttendanceMeta ?? null,
     onboarding_completed: Boolean(profile.onboardingCompleted),
+    preferred_ai: profile.preferredAi || 'gemini',
     advisor: profile.advisor || null,
     updated_at: updatedAt,
   };
@@ -1082,6 +1083,9 @@ export async function loadAndMergeProfile(userId?: string | null): Promise<Profi
         ? false
         : local.onboardingCompleted;
 
+    const resolvedPreferredAi =
+      (data.preferred_ai as Profile['preferredAi']) || local.preferredAi || 'gemini';
+
     const remote: Profile & { id: string } = {
       id: userId,
       name: data.name || local.name,
@@ -1093,6 +1097,7 @@ export async function loadAndMergeProfile(userId?: string | null): Promise<Profi
       semesterStartDate: data.semester_start_date || local.semesterStartDate,
       portalAttendanceMeta: resolvedPortalMeta,
       onboardingCompleted: resolvedOnboardingCompleted,
+      preferredAi: resolvedPreferredAi,
       advisor: sanitizeAdvisor(data.advisor || local.advisor),
       updatedAt: data.updated_at || data.created_at,
     };
@@ -1105,6 +1110,7 @@ export async function loadAndMergeProfile(userId?: string | null): Promise<Profi
       ...cleanProfile,
       portalAttendanceMeta: resolvedPortalMeta ?? cleanProfile.portalAttendanceMeta ?? null,
       onboardingCompleted: resolvedOnboardingCompleted,
+      preferredAi: (cleanProfile.preferredAi as Profile['preferredAi']) || resolvedPreferredAi,
       advisor: sanitizeAdvisor(cleanProfile.advisor),
     };
     storage.set(STORAGE_KEYS.PROFILE, finalProfile);

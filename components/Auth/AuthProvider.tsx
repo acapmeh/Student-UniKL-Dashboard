@@ -3,7 +3,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import { User, Session } from '@supabase/supabase-js';
-import { Profile } from '@/lib/types';
+import { PreferredAiProvider, Profile } from '@/lib/types';
 import { DEFAULT_PROFILE, storage, STORAGE_KEYS } from '@/lib/storage';
 import { syncAllEntitiesWithCloud } from '@/lib/cloudSync';
 
@@ -28,6 +28,7 @@ interface AuthContextType {
   signOutAllDevices: () => Promise<{ error: string | null }>;
   refreshProfile: () => Promise<void>;
   completeOnboarding: () => Promise<void>;
+  updatePreferredAi: (provider: PreferredAiProvider) => Promise<void>;
   requestPasswordReset: (email: string) => Promise<{ error: string | null }>;
   updatePassword: (newPassword: string) => Promise<{ error: string | null }>;
   lookupMaskedEmail: (
@@ -92,6 +93,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               : data.onboarding_completed === false
               ? false
               : undefined,
+          preferredAi: (data.preferred_ai as PreferredAiProvider) || 'gemini',
           advisor: data.advisor || undefined,
           updatedAt: data.updated_at || data.created_at,
         };
@@ -420,6 +422,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const updatePreferredAi = async (provider: PreferredAiProvider) => {
+    const updated: Profile = {
+      ...profile,
+      preferredAi: provider,
+      updatedAt: new Date().toISOString(),
+    };
+    setProfile(updated);
+    storage.set(STORAGE_KEYS.PROFILE, updated);
+
+    if (user) {
+      const { error } = await supabase
+        .from('profiles')
+        .update({
+          preferred_ai: provider,
+          updated_at: updated.updatedAt,
+        })
+        .eq('id', user.id);
+      if (error) {
+        console.warn('Unable to sync preferred AI provider:', error.message);
+      }
+    }
+  };
+
   const requestPasswordReset = async (email: string) => {
     try {
       const { error } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), {
@@ -500,6 +525,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         signOutAllDevices,
         refreshProfile,
         completeOnboarding,
+        updatePreferredAi,
         requestPasswordReset,
         updatePassword,
         lookupMaskedEmail,
