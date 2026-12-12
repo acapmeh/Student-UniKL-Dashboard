@@ -21,6 +21,7 @@ interface NavTabLinkProps {
   isActive: boolean;
   icon: LucideIcon;
   showBadgeDot?: boolean;
+  dataTour?: string;
 }
 
 function NavTabLink({
@@ -30,10 +31,12 @@ function NavTabLink({
   isActive,
   icon: Icon,
   showBadgeDot = false,
+  dataTour,
 }: NavTabLinkProps) {
   return (
     <Link
       href={href}
+      data-tour={dataTour}
       aria-label={ariaLabel}
       aria-current={isActive ? 'page' : undefined}
       className={`relative flex flex-col items-center justify-center gap-1 h-full min-h-[48px] px-1 transition-colors ${
@@ -103,6 +106,7 @@ export function MobileBottomNav() {
           ariaLabel="Home"
           isActive={isHomeActive}
           icon={LayoutDashboard}
+          dataTour="mobile-home"
         />
 
         <NavTabLink
@@ -111,11 +115,13 @@ export function MobileBottomNav() {
           ariaLabel="Timetable"
           isActive={isTimetableActive}
           icon={CalendarDays}
+          dataTour="mobile-timetable"
         />
 
         <div className="flex items-center justify-center h-full min-h-[48px]">
           <button
             type="button"
+            data-tour="mobile-scan"
             onClick={handleSmartScanClick}
             aria-label="Scan attendance QR code"
             aria-current={isAttendanceActive ? 'page' : undefined}
@@ -143,10 +149,12 @@ export function MobileBottomNav() {
           isActive={isTasksActive}
           icon={CheckSquare}
           showBadgeDot={pendingTasksCount > 0}
+          dataTour="mobile-tasks"
         />
 
         <button
           type="button"
+          data-tour="mobile-more"
           onClick={() => window.dispatchEvent(new Event('unikl_open_mobile_drawer'))}
           aria-label="Open full navigation menu"
           className="relative flex flex-col items-center justify-center gap-1 h-full min-h-[48px] px-1 text-muted hover:text-fg transition-colors cursor-pointer"

@@ -65,8 +65,13 @@ export function Sidebar() {
 
   useEffect(() => {
     const handleOpenDrawer = () => setMobileOpen(true);
+    const handleCloseDrawer = () => setMobileOpen(false);
     window.addEventListener('unikl_open_mobile_drawer', handleOpenDrawer);
-    return () => window.removeEventListener('unikl_open_mobile_drawer', handleOpenDrawer);
+    window.addEventListener('unikl_close_mobile_drawer', handleCloseDrawer);
+    return () => {
+      window.removeEventListener('unikl_open_mobile_drawer', handleOpenDrawer);
+      window.removeEventListener('unikl_close_mobile_drawer', handleCloseDrawer);
+    };
   }, []);
 
   useEffect(() => {
@@ -84,54 +89,63 @@ export function Sidebar() {
       href: '/',
       icon: LayoutDashboard,
       badge: null,
+      tourId: 'sidebar-dashboard',
     },
     {
       name: 'My Timetable',
       href: '/timetable',
       icon: CalendarDays,
       badge: 'Weekly',
+      tourId: 'sidebar-timetable',
     },
     {
       name: 'Attendance',
       href: '/attendance',
       icon: QrCode,
       badge: 'QR Scan',
+      tourId: 'sidebar-attendance',
     },
     {
       name: 'Tasks & Deadlines',
       href: '/tasks',
       icon: CheckSquare,
       badge: pendingTasksCount > 0 ? `${pendingTasksCount} Due` : null,
+      tourId: 'sidebar-tasks',
     },
     {
       name: 'Calendar',
       href: '/calendar',
       icon: CalendarRange,
       badge: null,
+      tourId: 'sidebar-calendar',
     },
     {
       name: 'Results & CGPA',
       href: '/results',
       icon: GraduationCap,
       badge: 'Auto Calc',
+      tourId: 'sidebar-results',
     },
     {
       name: 'Achievements',
       href: '/achievements',
       icon: Trophy,
       badge: null,
+      tourId: 'sidebar-achievements',
     },
     {
       name: 'Pomodoro Time',
       href: '/pomodoro',
       icon: Timer,
       badge: null,
+      tourId: 'sidebar-pomodoro',
     },
     {
       name: 'Theme & Settings',
       href: '/settings',
       icon: Palette,
       badge: null,
+      tourId: 'sidebar-settings',
     },
   ];
 
@@ -220,6 +234,7 @@ export function Sidebar() {
               <Link
                 key={item.href}
                 href={item.href}
+                data-tour={item.tourId}
                 className={`group flex items-center justify-between gap-2 px-3.5 py-3 rounded-2xl font-bold text-[15px] transition-all duration-200 ${
                   isActive
                     ? 'bg-accent/15 border border-accent/40 text-accent shadow-xs translate-x-1'

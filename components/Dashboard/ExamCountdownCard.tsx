@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import {
   GraduationCap,
   Calendar,
@@ -13,23 +14,38 @@ import {
   Sparkles,
   ChevronDown,
   ChevronUp,
+  BookOpen,
+  ArrowRight,
 } from 'lucide-react';
-import { storage, STORAGE_KEYS, DEFAULT_EXAMS, DEFAULT_EXAM_PERIOD } from '@/lib/storage';
-import { ExamPaper, UniversityExamPeriod } from '@/lib/types';
+import {
+  storage,
+  STORAGE_KEYS,
+  DEFAULT_EXAMS,
+  DEFAULT_EXAM_PERIOD,
+  DEFAULT_TIMETABLE,
+} from '@/lib/storage';
+import { ClassEntry, ExamPaper, UniversityExamPeriod } from '@/lib/types';
 import { formatDateDMY, formatTimeRange12h } from '@/lib/timeUtils';
 import { useAuth } from '@/components/Auth/AuthProvider';
 import {
+  loadAndMergeClasses,
   loadAndMergeExams,
   syncRecordDelete,
   syncRecordUpsert,
 } from '@/lib/cloudSync';
+import {
+  buildTimetableExamOptions,
+  findTimetableExamOption,
+} from '@/lib/examSubjectHelper';
 
 export function ExamCountdownCard() {
   const [exams, setExams] = useState<ExamPaper[]>([]);
+  const [classes, setClasses] = useState<ClassEntry[]>([]);
   const { user } = useAuth();
   const [period] = useState<UniversityExamPeriod>(DEFAULT_EXAM_PERIOD);
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [showAllExams, setShowAllExams] = useState(false);
+  const [selectedSubjectKey, setSelectedSubjectKey] = useState('');
 
   const [timeLeft, setTimeLeft] = useState<{
     days: number;
@@ -39,8 +55,6 @@ export function ExamCountdownCard() {
   }>({ days: 0, hours: 0, minutes: 0, seconds: 0 });
 
   const [newExam, setNewExam] = useState<Partial<ExamPaper>>({
-    courseCode: '',
-    courseName: '',
     examDate: '2026-12-16',
     startTime: '09:00',
     endTime: '12:00',
@@ -51,15 +65,21 @@ export function ExamCountdownCard() {
   const loadData = () => {
     const list = storage.get<ExamPaper[]>(STORAGE_KEYS.EXAMS, DEFAULT_EXAMS);
     setExams(list);
+    const timetable = storage.get<ClassEntry[]>(STORAGE_KEYS.TIMETABLE, DEFAULT_TIMETABLE);
+    setClasses(timetable);
   };
 
   useEffect(() => {
     loadData();
     void loadAndMergeExams(user?.id).then((merged) => setExams(merged));
+    void loadAndMergeClasses(user?.id).then((merged) => setClasses(merged));
     const handleUpdate = () => loadData();
     window.addEventListener('dashboard_storage_update', handleUpdate);
     return () => window.removeEventListener('dashboard_storage_update', handleUpdate);
   }, [user]);
+
+  const subjectOptions = buildTimetableExamOptions(classes, exams);
+  const selectedOption = findTimetableExamOption(subjectOptions, selectedSubjectKey);
 
   // Sort exams by date/time
   const sortedExams = [...exams].sort((a, b) => {
@@ -101,14 +121,19 @@ export function ExamCountdownCard() {
     return () => clearInterval(timer);
   }, [targetDateStr]);
 
+  const closeAddModal = () => {
+    setIsAddOpen(false);
+    setSelectedSubjectKey('');
+  };
+
   const handleAddExam = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newExam.courseCode?.trim() || !newExam.examDate) return;
+    if (!selectedOption || !newExam.examDate) return;
 
     const paper: ExamPaper = {
       id: `exam-${Date.now()}`,
-      courseCode: newExam.courseCode.trim(),
-      courseName: newExam.courseName?.trim() || newExam.courseCode.trim(),
+      courseCode: selectedOption.code,
+      courseName: selectedOption.name,
       examDate: newExam.examDate,
       startTime: newExam.startTime || '09:00',
       endTime: newExam.endTime || '12:00',
@@ -122,9 +147,8 @@ export function ExamCountdownCard() {
     storage.set(STORAGE_KEYS.EXAMS, updated);
     void syncRecordUpsert('exams', paper, user?.id);
     setIsAddOpen(false);
+    setSelectedSubjectKey('');
     setNewExam({
-      courseCode: '',
-      courseName: '',
       examDate: '2026-12-16',
       startTime: '09:00',
       endTime: '12:00',
@@ -291,46 +315,93 @@ export function ExamCountdownCard() {
       {/* Add Exam Paper Modal */}
       {isAddOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-fadeIn">
-          <div className="bg-card border border-border rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+          <div className="bg-card border border-border rounded-3xl max-w-md w-full max-h-[88dvh] overflow-y-auto p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-border">
               <h3 className="text-base font-bold text-fg flex items-center gap-2">
                 <Sparkles size={16} className="text-accent" />
                 <span>Add Final Examination Paper</span>
               </h3>
               <button
-                onClick={() => setIsAddOpen(false)}
-                className="p-1 rounded-xl text-muted hover:text-fg hover:bg-bg transition-colors"
+                type="button"
+                onClick={closeAddModal}
+                aria-label="Close Add Final Examination Paper modal"
+                className="p-1 rounded-xl text-muted hover:text-fg hover:bg-bg transition-colors cursor-pointer"
               >
                 <X size={18} />
               </button>
             </div>
 
-            <form onSubmit={handleAddExam} className="space-y-3">
+            <form onSubmit={handleAddExam} className="space-y-3.5">
               <div>
-                <label className="block text-xs font-bold uppercase text-muted mb-1">
-                  Course Code <span className="text-rose-400">*</span>
+                <label
+                  htmlFor="exam-timetable-subject"
+                  className="block text-xs font-bold uppercase text-muted mb-1.5"
+                >
+                  Subject from Timetable <span className="text-rose-400">*</span>
                 </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. IKB 10304"
-                  value={newExam.courseCode}
-                  onChange={(e) => setNewExam({ ...newExam, courseCode: e.target.value })}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-bg border border-border focus:border-accent text-fg text-sm font-mono font-bold outline-none"
-                />
-              </div>
 
-              <div>
-                <label className="block text-xs font-bold uppercase text-muted mb-1">
-                  Course Name
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. IT Security"
-                  value={newExam.courseName}
-                  onChange={(e) => setNewExam({ ...newExam, courseName: e.target.value })}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-bg border border-border focus:border-accent text-fg text-sm font-semibold outline-none"
-                />
+                {subjectOptions.length === 0 ? (
+                  <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 space-y-2.5 text-xs">
+                    <p className="font-semibold text-amber-300 flex items-center gap-1.5">
+                      <BookOpen size={14} className="shrink-0" />
+                      <span>No subjects found in your Timetable yet.</span>
+                    </p>
+                    <p className="text-muted leading-relaxed">
+                      Add your courses in My Timetable first so your exam paper subjects stay synced automatically.
+                    </p>
+                    <Link
+                      href="/timetable"
+                      onClick={closeAddModal}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-accent text-accent-fg font-bold hover:opacity-90 transition-opacity"
+                    >
+                      <span>Open My Timetable</span>
+                      <ArrowRight size={13} />
+                    </Link>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <div className="relative">
+                      <select
+                        id="exam-timetable-subject"
+                        required
+                        value={selectedSubjectKey}
+                        onChange={(e) => setSelectedSubjectKey(e.target.value)}
+                        className="w-full appearance-none pl-3.5 pr-9 py-2.5 rounded-xl bg-bg border border-border focus:border-accent text-fg text-sm font-semibold outline-none cursor-pointer"
+                      >
+                        <option value="" disabled>
+                          Select a subject from your timetable...
+                        </option>
+                        {subjectOptions.map((opt) => (
+                          <option key={opt.key} value={opt.key}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown
+                        size={16}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-muted pointer-events-none"
+                      />
+                    </div>
+
+                    {selectedOption && (
+                      <div className="px-3.5 py-2.5 rounded-xl bg-accent/10 border border-accent/25 flex items-center justify-between gap-2 text-xs">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="font-mono font-black text-accent shrink-0">
+                            {selectedOption.code}
+                          </span>
+                          <span className="font-semibold text-fg truncate">
+                            {selectedOption.name}
+                          </span>
+                        </div>
+                        {selectedOption.isScheduled && (
+                          <span className="px-2 py-0.5 rounded-md bg-bg border border-border text-[10px] font-bold text-muted shrink-0">
+                            Scheduled
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-3 gap-2">
@@ -403,14 +474,15 @@ export function ExamCountdownCard() {
               <div className="pt-3 flex justify-end gap-2 border-t border-border">
                 <button
                   type="button"
-                  onClick={() => setIsAddOpen(false)}
-                  className="px-4 py-2 rounded-xl text-xs font-bold text-muted hover:text-fg bg-bg border border-border"
+                  onClick={closeAddModal}
+                  className="px-4 py-2 rounded-xl text-xs font-bold text-muted hover:text-fg bg-bg border border-border cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-xl text-xs font-bold bg-accent text-accent-fg hover:opacity-90 shadow-glow"
+                  disabled={!selectedOption || !newExam.examDate}
+                  className="px-5 py-2 rounded-xl text-xs font-bold bg-accent text-accent-fg hover:opacity-90 shadow-glow disabled:opacity-45 cursor-pointer"
                 >
                   Save Paper
                 </button>
