@@ -236,6 +236,7 @@ export function AiStudyHelperFab() {
       {/* Floating Action Button */}
       <button
         type="button"
+        data-tour="ai-study-helper"
         onClick={() => {
           loadSnapshot();
           setCopiedBanner(null);

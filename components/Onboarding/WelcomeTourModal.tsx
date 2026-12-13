@@ -52,6 +52,7 @@ const STEP_ICONS: Record<string, React.ReactNode> = {
   'drawer-achievements': <Award size={18} />,
   'drawer-pomodoro': <Timer size={18} />,
   'drawer-settings': <SlidersHorizontal size={18} />,
+  'ai-study-helper': <Sparkles size={18} />,
 };
 
 const ACCENT_BADGE: Record<OnboardingStep['accent'], string> = {

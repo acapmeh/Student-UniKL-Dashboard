@@ -42,6 +42,11 @@ import {
   SyncOperation,
 } from './offlineSync';
 import { reconcileSemestersWithCloud } from './semesterSyncHelper';
+import {
+  DEFAULT_SAMPLE_IDS,
+  filterOutUneditedSamples,
+  reconcileCollectionWithCloud,
+} from './cloudReconcileHelper';
 import type { NotificationPreferences } from './notificationHelper';
 import type { SerializedPushSubscription } from './pushHelper';
 import { hadLegacyAdvisorSample, sanitizeAdvisor } from './advisorHelper';
@@ -743,7 +748,12 @@ export async function loadAndMergeClasses(userId?: string | null): Promise<Class
     }));
 
     const sets = extractPendingSyncSets(getSyncQueue(), 'classes');
-    const merged = mergeLwwCollections(local, remote, sets);
+    const merged = reconcileCollectionWithCloud(
+      local,
+      remote,
+      sets,
+      DEFAULT_SAMPLE_IDS.classes
+    );
     storage.set(STORAGE_KEYS.TIMETABLE, merged);
     return merged;
   } catch (err) {
@@ -812,10 +822,16 @@ export async function loadAndMergeTasks(userId?: string | null): Promise<TaskIte
     if (error) return local;
 
     if (!data || data.length === 0) {
-      // Seed remote tasks table from local items that aren't deleted so cross-device LWW works
-      if (local.length > 0) {
+      const sets = extractPendingSyncSets(getSyncQueue(), 'tasks');
+      const userTasks = filterOutUneditedSamples(
+        local,
+        DEFAULT_SAMPLE_IDS.tasks,
+        sets.pendingUpsertIds
+      );
+      // Seed remote tasks table only from real user-edited or newly created items
+      if (userTasks.length > 0) {
         const ts = nowIso();
-        const stamped = local.map((t) => ({ ...t, updatedAt: t.updatedAt || ts }));
+        const stamped = userTasks.map((t) => ({ ...t, updatedAt: t.updatedAt || ts }));
         await supabase
           .from('tasks')
           .upsert(stamped.map((t) => toDbTask(userId, t, t.updatedAt!)));
@@ -855,7 +871,12 @@ export async function loadAndMergeTasks(userId?: string | null): Promise<TaskIte
     }));
 
     const sets = extractPendingSyncSets(getSyncQueue(), 'tasks');
-    const merged = mergeLwwCollections(local, remote, sets);
+    const merged = reconcileCollectionWithCloud(
+      local,
+      remote,
+      sets,
+      DEFAULT_SAMPLE_IDS.tasks
+    );
     storage.set(STORAGE_KEYS.TASKS, merged);
     return merged;
   } catch (err) {
@@ -909,7 +930,12 @@ export async function loadAndMergeAchievements(
     }));
 
     const sets = extractPendingSyncSets(getSyncQueue(), 'achievements');
-    const merged = mergeLwwCollections(local, remote, sets);
+    const merged = reconcileCollectionWithCloud(
+      local,
+      remote,
+      sets,
+      DEFAULT_SAMPLE_IDS.achievements
+    );
     storage.set(STORAGE_KEYS.ACHIEVEMENTS, merged);
     return merged;
   } catch (err) {
@@ -996,9 +1022,15 @@ export async function loadAndMergeExams(userId?: string | null): Promise<ExamPap
     if (error) return local;
 
     if (!data || data.length === 0) {
-      if (local.length > 0) {
+      const sets = extractPendingSyncSets(getSyncQueue(), 'exams');
+      const userExams = filterOutUneditedSamples(
+        local,
+        DEFAULT_SAMPLE_IDS.exams,
+        sets.pendingUpsertIds
+      );
+      if (userExams.length > 0) {
         const ts = nowIso();
-        const stamped = local.map((e) => ({ ...e, updatedAt: e.updatedAt || ts }));
+        const stamped = userExams.map((e) => ({ ...e, updatedAt: e.updatedAt || ts }));
         await supabase
           .from('exams')
           .upsert(stamped.map((e) => toDbExam(userId, e, e.updatedAt!)));
@@ -1032,7 +1064,12 @@ export async function loadAndMergeExams(userId?: string | null): Promise<ExamPap
     }));
 
     const sets = extractPendingSyncSets(getSyncQueue(), 'exams');
-    const merged = mergeLwwCollections(local, remote, sets);
+    const merged = reconcileCollectionWithCloud(
+      local,
+      remote,
+      sets,
+      DEFAULT_SAMPLE_IDS.exams
+    );
     storage.set(STORAGE_KEYS.EXAMS, merged);
     return merged;
   } catch (err) {

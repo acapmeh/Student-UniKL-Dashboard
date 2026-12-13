@@ -10,15 +10,16 @@ import {
 } from '../.tmp-test/lib/onboardingHelper.js';
 
 test('desktop and mobile onboarding steps target live navigation buttons cleanly', () => {
-  assert.equal(DESKTOP_ONBOARDING_STEPS.length, 9);
-  assert.equal(ONBOARDING_TOUR_STEPS.length, 9);
-  assert.equal(MOBILE_ONBOARDING_STEPS.length, 10);
+  assert.equal(DESKTOP_ONBOARDING_STEPS.length, 10);
+  assert.equal(ONBOARDING_TOUR_STEPS.length, 10);
+  assert.equal(MOBILE_ONBOARDING_STEPS.length, 11);
 
   assert.deepEqual(getOnboardingStepsForViewport(false), DESKTOP_ONBOARDING_STEPS);
   assert.deepEqual(getOnboardingStepsForViewport(true), MOBILE_ONBOARDING_STEPS);
 
   const mobileBottomSteps = MOBILE_ONBOARDING_STEPS.slice(0, 5);
-  const mobileDrawerSteps = MOBILE_ONBOARDING_STEPS.slice(5);
+  const mobileDrawerSteps = MOBILE_ONBOARDING_STEPS.slice(5, 10);
+  const mobileAiStep = MOBILE_ONBOARDING_STEPS[10];
 
   for (const step of mobileBottomSteps) {
     assert.equal(step.requiresMobileDrawer, false);
@@ -31,6 +32,13 @@ test('desktop and mobile onboarding steps target live navigation buttons cleanly
     assert.ok(step.targetSelector.startsWith('[data-tour="sidebar-'));
     assert.ok(step.buttonLabel.length > 0);
   }
+
+  assert.equal(mobileAiStep.requiresMobileDrawer, false);
+  assert.equal(mobileAiStep.targetSelector, '[data-tour="ai-study-helper"]');
+  assert.equal(
+    DESKTOP_ONBOARDING_STEPS[9].targetSelector,
+    '[data-tour="ai-study-helper"]'
+  );
 });
 
 test('shouldAutoShowOnboarding only returns true for new uncompleted accounts not locally dismissed', () => {

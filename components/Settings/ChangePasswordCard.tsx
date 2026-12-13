@@ -16,9 +16,8 @@ import {
   Check,
   Trash2,
 } from 'lucide-react';
-import { createClient } from '@supabase/supabase-js';
 import { useAuth } from '@/components/Auth/AuthProvider';
-import { supabase } from '@/lib/supabaseClient';
+import { createEphemeralSupabaseClient, supabase } from '@/lib/supabaseClient';
 import { MIN_PASSWORD_LENGTH, validateNewPassword } from '@/lib/authRecoveryHelper';
 import { PasswordStrengthMeter } from '@/components/Auth/PasswordStrengthMeter';
 
@@ -110,19 +109,7 @@ export function ChangePasswordCard() {
     try {
       // Use a non-persisting ephemeral client so checking the current password
       // never downgrades the active session's 2FA (aal2) assurance level.
-      const ephemeralClient = createClient(
-        process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://tsmozdodmnjgyguchyhn.supabase.co',
-        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-          'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRzbW96ZG9kbW5qZ3lndWNoeWhuIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU0NjQ3OTAsImV4cCI6MjExMTA0MDc5MH0.HhRXrr1WgRHzuEhCuUNdBvnm3ZTnd09f31F_aEfVjSg',
-        {
-          auth: {
-            persistSession: false,
-            autoRefreshToken: false,
-            detectSessionInUrl: false,
-            storageKey: 'unikl_verify_pw_ephemeral',
-          },
-        }
-      );
+      const ephemeralClient = createEphemeralSupabaseClient();
 
       const { error: verifyCurrentErr } = await ephemeralClient.auth.signInWithPassword({
         email: user.email,
