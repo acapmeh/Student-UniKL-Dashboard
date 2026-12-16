@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { X, Trophy, Upload, Calendar, Tag, AlertTriangle, Image as ImageIcon, Trash2 } from 'lucide-react';
 import { Achievement } from '@/lib/types';
 import { supabase } from '@/lib/supabaseClient';
@@ -52,9 +53,34 @@ export function AddAchievementModal({
   const [imageError, setImageError] = useState<string | null>(null);
   const [isProcessingImage, setIsProcessingImage] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [mounted, setMounted] = useState(false);
   const { user } = useAuth();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isSaving) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, isSaving, onClose]);
 
   useEffect(() => {
     if (editingAchievement) {
@@ -86,7 +112,7 @@ export function AddAchievementModal({
     }
   }, [editingAchievement, isOpen]);
 
-  if (!isOpen) return null;
+  if (!mounted || !isOpen) return null;
 
   const canAddMore = canAddMorePhotos(photos.map((p) => p.previewUrl));
 
@@ -226,34 +252,50 @@ export function AddAchievementModal({
     onClose();
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fadeIn">
-      <div className="relative w-full max-w-xl rounded-2xl bg-card border border-border shadow-card overflow-hidden">
-        {/* Header */}
-        <div className="flex items-center justify-between p-5 border-b border-border bg-bg/40">
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/70 backdrop-blur-sm animate-fadeIn"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !isSaving) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="achievement-modal-title"
+        className="relative w-full sm:max-w-xl max-h-[92dvh] sm:max-h-[88dvh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-card border border-b-0 sm:border-b border-border shadow-card overflow-hidden"
+      >
+        {/* Mobile drag handle */}
+        <div className="sm:hidden flex justify-center pt-2.5 pb-0.5 shrink-0">
+          <div className="w-10 h-1 rounded-full bg-border" />
+        </div>
+
+        {/* Pinned Header */}
+        <div className="shrink-0 flex items-center justify-between px-4 py-3.5 sm:p-5 border-b border-border bg-bg/40">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 shrink-0 rounded-lg bg-accent/15 text-accent flex items-center justify-center font-bold">
               <Trophy size={18} />
             </div>
             <div className="min-w-0">
-              <h2 className="text-base font-bold text-fg truncate">
+              <h2 id="achievement-modal-title" className="text-base font-bold text-fg truncate">
                 {editingAchievement ? 'Edit Programme / Achievement' : 'Add Programme Joined / Achievement'}
               </h2>
-              <p className="text-xs text-muted">Upload up to 5 photos and share what you achieved</p>
+              <p className="text-xs text-muted truncate">Upload up to 5 photos and share what you achieved</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="shrink-0 p-1.5 rounded-lg text-muted hover:text-fg hover:bg-card-hover transition-colors"
+            className="shrink-0 p-2 rounded-lg text-muted hover:text-fg hover:bg-card-hover transition-colors cursor-pointer"
           >
             <X size={18} />
           </button>
         </div>
 
-        {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-4 max-h-[80vh] overflow-y-auto">
+        {/* Scrollable Form Body + Pinned Footer */}
+        <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-4">
           {imageError && (
             <div
               role="alert"
@@ -424,44 +466,60 @@ export function AddAchievementModal({
             />
           </div>
 
-          {/* Actions */}
-          <div className="pt-4 border-t border-border flex items-center justify-between gap-2">
+          </div>
+
+          {/* Pinned Actions Footer */}
+          <div className="shrink-0 px-4 sm:px-6 py-3.5 pb-[calc(0.875rem+env(safe-area-inset-bottom,0px))] sm:pb-4 border-t border-border bg-card flex items-center justify-between gap-2">
             {editingAchievement && onDelete ? (
               <button
                 type="button"
+                disabled={isSaving}
                 onClick={() => {
                   onDelete(editingAchievement.id);
                   onClose();
                 }}
-                className="px-4 py-2 rounded-xl text-xs font-semibold text-rose-400 hover:bg-rose-500/10 transition-colors inline-flex items-center gap-1"
+                className="min-h-[44px] px-3 sm:px-4 py-2 rounded-xl text-xs font-semibold text-rose-400 hover:bg-rose-500/10 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
               >
-                <Trash2 size={13} /> Delete Entry
+                <Trash2 size={14} />
+                <span>Delete</span>
+                <span className="hidden sm:inline">Entry</span>
               </button>
-            ) : <div />}
+            ) : (
+              <div />
+            )}
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={onClose}
-                className="px-4 py-2.5 rounded-xl text-xs font-semibold text-muted hover:text-fg hover:bg-card-hover transition-colors"
+                className="min-h-[44px] px-3.5 sm:px-4 py-2 rounded-xl text-xs font-semibold text-muted hover:text-fg hover:bg-card-hover transition-colors whitespace-nowrap cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={isProcessingImage || isSaving}
-                className="px-5 py-2.5 rounded-xl text-xs font-bold bg-accent text-accent-fg hover:opacity-90 shadow-glow transition-all disabled:opacity-60"
+                className="min-h-[44px] px-4 sm:px-5 py-2 rounded-xl text-xs font-bold bg-accent text-accent-fg hover:opacity-90 shadow-glow transition-all disabled:opacity-60 whitespace-nowrap cursor-pointer"
               >
-                {isSaving
-                  ? 'Saving...'
-                  : editingAchievement
-                    ? 'Save Changes'
-                    : 'Save Achievement'}
+                {isSaving ? (
+                  'Saving...'
+                ) : editingAchievement ? (
+                  <>
+                    <span className="sm:hidden">Save</span>
+                    <span className="hidden sm:inline">Save Changes</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="sm:hidden">Save</span>
+                    <span className="hidden sm:inline">Save Achievement</span>
+                  </>
+                )}
               </button>
             </div>
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
