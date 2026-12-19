@@ -37,6 +37,11 @@ import {
 } from '@/lib/cameraZoomHelper';
 import { getClassTimingStatus } from '@/lib/timeUtils';
 import {
+  DEFAULT_QR_IMAGE_ACCEPT,
+  getLocalPhotoInputAccept,
+  isSupportedImageFile,
+} from '@/lib/imagePickerHelper';
+import {
   playNotificationSound,
   shouldPlayNotificationSound,
   unlockNotificationSound,
@@ -176,6 +181,16 @@ export function QrScannerModal({
   const [zoomCaps, setZoomCaps] = useState<CameraZoomCapabilities>(INITIAL_ZOOM_CAPS);
   const [zoom, setZoom] = useState(1);
   const [torchOn, setTorchOn] = useState(false);
+  const [qrInputAccept, setQrInputAccept] = useState(DEFAULT_QR_IMAGE_ACCEPT);
+
+  useEffect(() => {
+    setQrInputAccept(
+      getLocalPhotoInputAccept(
+        typeof navigator !== 'undefined' ? navigator.userAgent : '',
+        'qr'
+      )
+    );
+  }, []);
 
   const zoomCapsRef = useRef<CameraZoomCapabilities>(INITIAL_ZOOM_CAPS);
   const zoomRef = useRef(1);
@@ -613,6 +628,19 @@ export function QrScannerModal({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+
+    if (!isSupportedImageFile(file)) {
+      handledScanRef.current = true;
+      stopCamera();
+      setScanResult({
+        kind: 'result',
+        outcome: 'error',
+        record: null,
+        matchResult: null,
+        errorReason: 'Please select a photo image (PNG, JPG, or WEBP) containing a QR code.',
+      });
+      return;
+    }
 
     unlockNotificationSound();
 
@@ -1072,7 +1100,7 @@ export function QrScannerModal({
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept="image/*"
+                  accept={qrInputAccept}
                   onChange={handleUploadQrImage}
                   className="sr-only"
                   aria-label="Upload QR Image"

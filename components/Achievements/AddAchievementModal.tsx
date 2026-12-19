@@ -13,6 +13,10 @@ import {
   getAchievementPhotos,
 } from '@/lib/achievementPhotos';
 import { compressImageFile } from '@/lib/imageCompression';
+import {
+  DEFAULT_ACHIEVEMENT_IMAGE_ACCEPT,
+  getLocalPhotoInputAccept,
+} from '@/lib/imagePickerHelper';
 
 interface AddAchievementModalProps {
   isOpen: boolean;
@@ -54,12 +58,19 @@ export function AddAchievementModal({
   const [isProcessingImage, setIsProcessingImage] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [mounted, setMounted] = useState(false);
+  const [photoInputAccept, setPhotoInputAccept] = useState(DEFAULT_ACHIEVEMENT_IMAGE_ACCEPT);
   const { user } = useAuth();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setMounted(true);
+    setPhotoInputAccept(
+      getLocalPhotoInputAccept(
+        typeof navigator !== 'undefined' ? navigator.userAgent : '',
+        'achievement'
+      )
+    );
   }, []);
 
   useEffect(() => {
@@ -437,7 +448,7 @@ export function AddAchievementModal({
                     : `Limit reached (${MAX_ACHIEVEMENT_PHOTOS} / ${MAX_ACHIEVEMENT_PHOTOS} photos)`}
               </p>
               <p className="text-[11px] text-muted mt-0.5">
-                PNG, JPG or WEBP — up to {MAX_ACHIEVEMENT_PHOTOS} photos (max 8 MB each, auto-compressed)
+                PNG, JPG, WEBP or HEIC — up to {MAX_ACHIEVEMENT_PHOTOS} photos (max 8 MB each, auto-compressed)
               </p>
             </button>
 
@@ -445,7 +456,7 @@ export function AddAchievementModal({
               ref={fileInputRef}
               type="file"
               multiple
-              accept="image/png,image/jpeg,image/webp"
+              accept={photoInputAccept}
               className="hidden"
               onChange={handleFileChange}
             />

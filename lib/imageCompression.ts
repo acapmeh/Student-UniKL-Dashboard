@@ -1,4 +1,5 @@
 import { computeScaledDimensions } from './achievementPhotos.js';
+import { isSupportedImageFile } from './imagePickerHelper.js';
 
 export const MAX_IMAGE_FILE_BYTES = 8 * 1024 * 1024;
 
@@ -53,6 +54,10 @@ export async function compressImageFile(
   maxEdge = 1280,
   quality = 0.78
 ): Promise<CompressedImageResult> {
+  if (!isSupportedImageFile(file)) {
+    throw new Error('Please select a photo image (PNG, JPG, WEBP, or HEIC) from your gallery.');
+  }
+
   if (file.size > MAX_IMAGE_FILE_BYTES) {
     throw new Error('File is too large (> 8 MB). Please pick a smaller image.');
   }
