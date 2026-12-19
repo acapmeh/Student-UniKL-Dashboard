@@ -448,7 +448,7 @@ export function AddAchievementModal({
                     : `Limit reached (${MAX_ACHIEVEMENT_PHOTOS} / ${MAX_ACHIEVEMENT_PHOTOS} photos)`}
               </p>
               <p className="text-[11px] text-muted mt-0.5">
-                PNG, JPG, WEBP or HEIC — up to {MAX_ACHIEVEMENT_PHOTOS} photos (max 8 MB each, auto-compressed)
+                PNG, JPG, WEBP or HEIC — up to {MAX_ACHIEVEMENT_PHOTOS} photos (max 25 MB each, auto-compressed)
               </p>
             </button>
 

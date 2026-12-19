@@ -11,6 +11,7 @@
   "dependencies": {
     "@supabase/supabase-js": "^2.109.0",
     "@types/ws": "^8.18.2",
+    "heic-to": "^1.6.7",
     "jsqr": "^1.4.0",
     "lucide-react": "^1.78.0",
     "motion": "^15.0.1",

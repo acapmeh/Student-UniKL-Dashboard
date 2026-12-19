@@ -4,9 +4,12 @@ import {
   ANDROID_LOCAL_GALLERY_ACCEPT,
   DEFAULT_ACHIEVEMENT_IMAGE_ACCEPT,
   DEFAULT_QR_IMAGE_ACCEPT,
+  detectImageMimeFromBytes,
   getLocalPhotoInputAccept,
   isAndroidUserAgent,
+  isHeicImage,
   isSupportedImageFile,
+  resolveImageMime,
 } from '../.tmp-test/lib/imagePickerHelper.js';
 
 const ANDROID_CHROME_UA =
@@ -19,6 +22,18 @@ const IPAD_SAFARI_UA =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15';
 const WINDOWS_CHROME_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+function asciiBytes(str) {
+  return Uint8Array.from([...str].map((ch) => ch.charCodeAt(0)));
+}
+
+function makeFtyp(majorBrand, compatibleBrands = []) {
+  const bytes = [0x00, 0x00, 0x00, 0x18, ...asciiBytes('ftyp'), ...asciiBytes(majorBrand), 0, 0, 0, 0];
+  for (const brand of compatibleBrands) {
+    bytes.push(...asciiBytes(brand));
+  }
+  return Uint8Array.from(bytes);
+}
 
 test('isAndroidUserAgent detects Android browsers without matching iOS or desktop', () => {
   assert.equal(isAndroidUserAgent(ANDROID_CHROME_UA), true);
@@ -72,4 +87,54 @@ test('isSupportedImageFile rejects non-image MIME types and unsupported extensio
   assert.equal(isSupportedImageFile({ name: '', type: '' }), false);
   assert.equal(isSupportedImageFile(null), false);
   assert.equal(isSupportedImageFile(undefined), false);
+});
+
+test('detectImageMimeFromBytes identifies JPEG, PNG, GIF, WEBP, BMP, HEIC, and AVIF signatures accurately', () => {
+  assert.equal(detectImageMimeFromBytes(Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10])), 'image/jpeg');
+  assert.equal(
+    detectImageMimeFromBytes(Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00])),
+    'image/png'
+  );
+  assert.equal(detectImageMimeFromBytes(asciiBytes('GIF89a......')), 'image/gif');
+  assert.equal(detectImageMimeFromBytes(asciiBytes('RIFF\x12\x34\x56\x78WEBP')), 'image/webp');
+  assert.equal(detectImageMimeFromBytes(Uint8Array.from([0x42, 0x4d, 0x00, 0x00])), 'image/bmp');
+
+  assert.equal(detectImageMimeFromBytes(makeFtyp('heic')), 'image/heic');
+  assert.equal(detectImageMimeFromBytes(makeFtyp('heix')), 'image/heic');
+  assert.equal(detectImageMimeFromBytes(makeFtyp('mif1')), 'image/heic');
+  assert.equal(detectImageMimeFromBytes(makeFtyp('isom', ['mif1', 'heic'])), 'image/heic');
+  assert.equal(detectImageMimeFromBytes(makeFtyp('avif')), 'image/avif');
+  assert.equal(detectImageMimeFromBytes(makeFtyp('isom', ['avis'])), 'image/avif');
+
+  assert.equal(detectImageMimeFromBytes(asciiBytes('%PDF-1.7\n')), null);
+  assert.equal(detectImageMimeFromBytes(makeFtyp('mp42')), null);
+  assert.equal(detectImageMimeFromBytes(Uint8Array.from([0x00])), null);
+  assert.equal(detectImageMimeFromBytes(null), null);
+  assert.equal(detectImageMimeFromBytes(undefined), null);
+});
+
+test('isHeicImage catches Samsung .heic, typeless HEIC bytes, and HEIC bytes misnamed .jpg', () => {
+  assert.equal(isHeicImage({ name: '20261218_221045.heic', type: '' }, null), true);
+  assert.equal(isHeicImage({ name: 'photo.HEIF', type: '' }, null), true);
+  assert.equal(isHeicImage({ name: '1000048291', type: 'image/heic' }, null), true);
+  assert.equal(isHeicImage({ name: '1000048291', type: '' }, makeFtyp('heic')), true);
+  assert.equal(isHeicImage({ name: 'misnamed.jpg', type: 'image/jpeg' }, makeFtyp('mif1', ['heic'])), true);
+
+  assert.equal(
+    isHeicImage({ name: 'real.jpg', type: 'image/jpeg' }, Uint8Array.from([0xff, 0xd8, 0xff, 0xe0])),
+    false
+  );
+  assert.equal(isHeicImage({ name: 'notes.pdf', type: 'application/pdf' }, asciiBytes('%PDF-1.7')), false);
+});
+
+test('resolveImageMime prioritizes binary magic bytes over missing or incorrect Android Gallery metadata', () => {
+  const heicBytes = makeFtyp('heic');
+  const jpegBytes = Uint8Array.from([0xff, 0xd8, 0xff, 0xe1]);
+
+  assert.equal(resolveImageMime({ name: '1000048291', type: '' }, heicBytes), 'image/heic');
+  assert.equal(resolveImageMime({ name: 'fake.jpg', type: 'image/jpeg' }, heicBytes), 'image/heic');
+  assert.equal(resolveImageMime({ name: '1000048291', type: 'application/octet-stream' }, jpegBytes), 'image/jpeg');
+  assert.equal(resolveImageMime({ name: 'photo.webp', type: '' }, null), 'image/webp');
+  assert.equal(resolveImageMime({ name: 'cam', type: 'image/png' }, null), 'image/png');
+  assert.equal(resolveImageMime({ name: 'doc.pdf', type: 'application/pdf' }, asciiBytes('%PDF-1.7')), null);
 });

@@ -36,10 +36,10 @@ import {
   resolveCameraZoomCapabilities,
 } from '@/lib/cameraZoomHelper';
 import { getClassTimingStatus } from '@/lib/timeUtils';
+import { decodeImageFileToCanvas } from '@/lib/imageCompression';
 import {
   DEFAULT_QR_IMAGE_ACCEPT,
   getLocalPhotoInputAccept,
-  isSupportedImageFile,
 } from '@/lib/imagePickerHelper';
 import {
   playNotificationSound,
@@ -624,80 +624,49 @@ export function QrScannerModal({
     };
   }, [isOpen, initialQrText, scannerEpoch, processDecodedQrText, stopCamera, flushHardwareZoom]);
 
-  const handleUploadQrImage = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleUploadQrImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
 
-    if (!isSupportedImageFile(file)) {
-      handledScanRef.current = true;
-      stopCamera();
-      setScanResult({
-        kind: 'result',
-        outcome: 'error',
-        record: null,
-        matchResult: null,
-        errorReason: 'Please select a photo image (PNG, JPG, or WEBP) containing a QR code.',
-      });
-      return;
-    }
-
     unlockNotificationSound();
 
-    const objectUrl = URL.createObjectURL(file);
-    const img = new Image();
-
-    img.onload = () => {
-      try {
-        const maxDim = 1200;
-        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-        const width = Math.max(1, Math.round(img.width * scale));
-        const height = Math.max(1, Math.round(img.height * scale));
-
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d', { willReadFrequently: true });
-        if (!ctx) {
-          handledScanRef.current = true;
-          stopCamera();
-          setScanResult({
-            kind: 'result',
-            outcome: 'error',
-            record: null,
-            matchResult: null,
-            errorReason: 'Unable to process the uploaded image in this browser.',
-          });
-          return;
-        }
-
-        ctx.drawImage(img, 0, 0, width, height);
-        const imageData = ctx.getImageData(0, 0, width, height);
-        const decoded = jsQR(imageData.data, width, height, {
-          inversionAttempts: 'attemptBoth',
+    try {
+      const canvas = await decodeImageFileToCanvas(file, 1200);
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      if (!ctx) {
+        handledScanRef.current = true;
+        stopCamera();
+        setScanResult({
+          kind: 'result',
+          outcome: 'error',
+          record: null,
+          matchResult: null,
+          errorReason: 'Unable to process the uploaded image in this browser.',
         });
-
-        if (decoded && decoded.data) {
-          processDecodedQrText(decoded.data);
-        } else {
-          handledScanRef.current = true;
-          stopCamera();
-          setScanResult({
-            kind: 'result',
-            outcome: 'error',
-            record: null,
-            matchResult: null,
-            errorReason:
-              'No QR code detected in that image. Crop closer to the QR code or try Quick Demo Scan.',
-          });
-        }
-      } finally {
-        URL.revokeObjectURL(objectUrl);
+        return;
       }
-    };
 
-    img.onerror = () => {
-      URL.revokeObjectURL(objectUrl);
+      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const decoded = jsQR(imageData.data, canvas.width, canvas.height, {
+        inversionAttempts: 'attemptBoth',
+      });
+
+      if (decoded && decoded.data) {
+        processDecodedQrText(decoded.data);
+      } else {
+        handledScanRef.current = true;
+        stopCamera();
+        setScanResult({
+          kind: 'result',
+          outcome: 'error',
+          record: null,
+          matchResult: null,
+          errorReason:
+            'No QR code detected in that image. Crop closer to the QR code or try Quick Demo Scan.',
+        });
+      }
+    } catch (err) {
       handledScanRef.current = true;
       stopCamera();
       setScanResult({
@@ -705,11 +674,12 @@ export function QrScannerModal({
         outcome: 'error',
         record: null,
         matchResult: null,
-        errorReason: 'Could not load that image file. Please select a valid PNG or JPG.',
+        errorReason:
+          err instanceof Error
+            ? err.message
+            : 'Could not load that image file. Please select a valid PNG, JPG, WEBP, or HEIC photo.',
       });
-    };
-
-    img.src = objectUrl;
+    }
   };
 
   const handleQuickDemoScan = () => {
