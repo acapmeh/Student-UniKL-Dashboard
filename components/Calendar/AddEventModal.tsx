@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { CALENDAR_TYPE_COLORS, validateCalendarEvent } from '@/lib/calendarHelper';
@@ -40,6 +41,20 @@ export function AddEventModal({
   const [location, setLocation] = useState('');
   const [notes, setNotes] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -110,7 +125,9 @@ export function AddEventModal({
     onSave(saved, Boolean(editingEvent));
   };
 
-  return (
+  if (!mounted) return null;
+
+  return createPortal(
     <AnimatePresence>
       {open && (
         <motion.div
@@ -118,26 +135,31 @@ export function AddEventModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: prefersReducedMotion ? 0 : 0.16 }}
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-[60] bg-black/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={onClose}
         >
           <motion.div
             role="dialog"
             aria-modal="true"
             aria-labelledby="calendar-modal-title"
-            initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.96, y: 8 }}
+            initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.96, y: 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: 8 }}
+            exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: 12 }}
             transition={
               prefersReducedMotion
                 ? { duration: 0 }
                 : { type: 'spring', stiffness: 360, damping: 28 }
             }
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-3xl bg-card border border-border p-5 sm:p-6 shadow-2xl space-y-4"
+            className="w-full sm:max-w-md max-h-[92dvh] sm:max-h-[88dvh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-card border border-b-0 sm:border-b border-border shadow-2xl overflow-hidden"
           >
-            {/* Header */}
-            <div className="flex items-center justify-between gap-3 pb-3 border-b border-border">
+            {/* Mobile drag handle */}
+            <div className="sm:hidden flex justify-center pt-2.5 pb-0.5 shrink-0">
+              <div className="w-10 h-1 rounded-full bg-border" />
+            </div>
+
+            {/* Pinned Header */}
+            <div className="shrink-0 flex items-center justify-between gap-3 px-5 py-3.5 sm:py-4 border-b border-border bg-bg/40">
               <h2 id="calendar-modal-title" className="text-lg font-black text-fg">
                 {editingEvent ? 'Edit Event' : 'Add Calendar Event'}
               </h2>
@@ -145,13 +167,14 @@ export function AddEventModal({
                 type="button"
                 onClick={onClose}
                 aria-label="Close event dialog"
-                className="p-1.5 rounded-xl text-muted hover:text-fg hover:bg-card-hover transition-colors cursor-pointer"
+                className="p-2 rounded-xl text-muted hover:text-fg hover:bg-card-hover transition-colors cursor-pointer"
               >
                 <X size={18} />
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="space-y-4">
+            <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 space-y-4">
               {errors.length > 0 && (
                 <div
                   role="alert"
@@ -319,18 +342,20 @@ export function AddEventModal({
                 />
               </div>
 
-              {/* Actions */}
-              <div className="flex items-center justify-end gap-2 pt-2">
+              </div>
+
+              {/* Pinned Actions Footer */}
+              <div className="shrink-0 px-5 py-3.5 pb-[calc(0.875rem+env(safe-area-inset-bottom,0px))] sm:pb-4 border-t border-border bg-card flex items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-4 py-2.5 rounded-2xl bg-bg hover:bg-card-hover border border-border text-xs sm:text-sm font-bold text-fg transition-colors cursor-pointer"
+                  className="min-h-[44px] px-4 py-2 rounded-2xl bg-bg hover:bg-card-hover border border-border text-xs sm:text-sm font-bold text-fg transition-colors whitespace-nowrap cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 rounded-2xl bg-accent hover:opacity-90 text-accent-fg text-xs sm:text-sm font-black shadow-sm transition-opacity cursor-pointer"
+                  className="min-h-[44px] px-5 py-2 rounded-2xl bg-accent hover:opacity-90 text-accent-fg text-xs sm:text-sm font-black shadow-sm transition-opacity whitespace-nowrap cursor-pointer"
                 >
                   {editingEvent ? 'Save Changes' : 'Add Event'}
                 </button>
@@ -339,6 +364,7 @@ export function AddEventModal({
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body
   );
 }

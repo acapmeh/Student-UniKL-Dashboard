@@ -1,7 +1,23 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { CalendarRange, CheckCircle2, Download, ExternalLink, Smartphone, X } from 'lucide-react';
+import {
+  CalendarRange,
+  CheckCircle2,
+  Download,
+  ExternalLink,
+  GraduationCap,
+  Smartphone,
+  X,
+} from 'lucide-react';
+import {
+  AcademicSessionId,
+  buildSessionMilestoneEvents,
+  formatAcademicDateRange,
+  getAcademicPhaseDatesInMonth,
+  getAcademicPhasesForDate,
+  mergeMilestoneEventsIdempotently,
+} from '@/lib/academicCalendar';
 import {
   CALENDAR_TYPE_COLORS,
   formatLocalDateISO,
@@ -26,6 +42,7 @@ import { CalendarGrid } from '@/components/Calendar/CalendarGrid';
 import { AgendaList } from '@/components/Calendar/AgendaList';
 import { AddEventModal } from '@/components/Calendar/AddEventModal';
 import { PhoneCalendarSyncModal } from '@/components/Calendar/PhoneCalendarSyncModal';
+import { AcademicCalendarPanel } from '@/components/Calendar/AcademicCalendarPanel';
 import {
   downloadSingleItemIcs,
   getGoogleCalendarItemUrl,
@@ -41,6 +58,8 @@ const LEGEND_ITEMS = [
   { label: 'Exam', color: CALENDAR_TYPE_COLORS.Exam },
 ] as const;
 
+const ACADEMIC_OVERLAY_STORAGE_KEY = 'unikl_show_academic_calendar_2027';
+
 export default function CalendarPage() {
   const { user } = useAuth();
   const [today] = useState(() => new Date());
@@ -50,6 +69,7 @@ export default function CalendarPage() {
   const [viewMonth, setViewMonth] = useState(() => today.getMonth());
   const [direction, setDirection] = useState(1);
   const [selectedDate, setSelectedDate] = useState(todayStr);
+  const [showAcademicOverlay, setShowAcademicOverlay] = useState(true);
 
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [tasks, setTasks] = useState<TaskItem[]>([]);
@@ -59,6 +79,28 @@ export default function CalendarPage() {
   const [editingEvent, setEditingEvent] = useState<CalendarEvent | null>(null);
   const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [lastSavedEvent, setLastSavedEvent] = useState<CalendarEvent | null>(null);
+  const [importNotice, setImportNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(ACADEMIC_OVERLAY_STORAGE_KEY);
+      if (saved === 'false') setShowAcademicOverlay(false);
+    } catch {
+      // Ignore storage failures
+    }
+  }, []);
+
+  const toggleAcademicOverlay = () => {
+    setShowAcademicOverlay((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(ACADEMIC_OVERLAY_STORAGE_KEY, String(next));
+      } catch {
+        // Ignore storage failures
+      }
+      return next;
+    });
+  };
 
   const loadLocalData = useCallback(() => {
     setEvents(
@@ -114,6 +156,19 @@ export default function CalendarPage() {
   const agendaItems = useMemo(
     () => getAgendaForDate(selectedDate, events, tasks, exams),
     [selectedDate, events, tasks, exams]
+  );
+
+  const academicPhaseDates = useMemo(
+    () =>
+      showAcademicOverlay
+        ? getAcademicPhaseDatesInMonth(viewYear, viewMonth)
+        : undefined,
+    [showAcademicOverlay, viewYear, viewMonth]
+  );
+
+  const selectedAcademicPhases = useMemo(
+    () => (showAcademicOverlay ? getAcademicPhasesForDate(selectedDate) : []),
+    [showAcademicOverlay, selectedDate]
   );
 
   const handlePrevMonth = () => {
@@ -194,6 +249,28 @@ export default function CalendarPage() {
     void syncRecordDelete('calendar_events', event.id, user?.id);
   };
 
+  const handleImportSessionMilestones = (sessionId: AcademicSessionId) => {
+    const incoming = buildSessionMilestoneEvents(sessionId);
+    const { merged, addedCount, updatedCount } = mergeMilestoneEventsIdempotently(
+      events,
+      incoming
+    );
+    setEvents(merged);
+    storage.set(STORAGE_KEYS.CALENDAR_EVENTS, merged);
+    for (const ev of incoming) {
+      void syncRecordUpsert('calendar_events', ev, user?.id);
+    }
+    if (incoming.length > 0) {
+      handleSelectDate(incoming[0].date);
+    }
+    setImportNotice(
+      addedCount > 0
+        ? `Added ${addedCount} official milestone${addedCount === 1 ? '' : 's'} to your calendar${user ? ' & phone sync feed' : ''}.`
+        : `Updated ${updatedCount} existing milestones (no duplicates created).`
+    );
+    setTimeout(() => setImportNotice(null), 4000);
+  };
+
   return (
     <div className="space-y-6 animate-fadeIn pb-12 min-w-0">
       {/* Page Header */}
@@ -212,15 +289,51 @@ export default function CalendarPage() {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setSyncModalOpen(true)}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-card hover:bg-card-hover border border-border hover:border-accent/40 text-xs sm:text-sm font-bold text-fg shadow-xs transition-colors cursor-pointer shrink-0"
-        >
-          <Smartphone size={16} className="text-accent" />
-          <span>Sync Phone Calendar</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={toggleAcademicOverlay}
+            aria-pressed={showAcademicOverlay}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl border text-xs sm:text-sm font-bold transition-colors cursor-pointer ${
+              showAcademicOverlay
+                ? 'bg-accent/15 border-accent/45 text-accent'
+                : 'bg-card border-border text-muted hover:text-fg'
+            }`}
+          >
+            <GraduationCap size={16} />
+            <span>Academic 2027/28</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSyncModalOpen(true)}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-card hover:bg-card-hover border border-border hover:border-accent/40 text-xs sm:text-sm font-bold text-fg shadow-xs transition-colors cursor-pointer shrink-0"
+          >
+            <Smartphone size={16} className="text-accent" />
+            <span>Sync Phone Calendar</span>
+          </button>
+        </div>
       </header>
+
+      {importNotice && (
+        <div
+          role="status"
+          className="rounded-2xl bg-emerald-500/15 border border-emerald-500/35 px-4 py-3 flex items-center justify-between gap-3 text-xs sm:text-sm font-semibold text-emerald-600 dark:text-emerald-300"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <CheckCircle2 size={16} className="shrink-0" />
+            <span>{importNotice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setImportNotice(null)}
+            aria-label="Dismiss milestone import notice"
+            className="p-1 rounded-lg hover:bg-emerald-500/15 cursor-pointer"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
 
       {/* Instant Phone Quick-Add Toast after Save */}
       {lastSavedEvent && (
@@ -276,6 +389,7 @@ export default function CalendarPage() {
             selectedDate={selectedDate}
             markedDates={markedDates}
             dateDotColors={dateDotColors}
+            academicPhaseDates={academicPhaseDates}
             direction={direction}
             onPrevMonth={handlePrevMonth}
             onNextMonth={handleNextMonth}
@@ -297,7 +411,35 @@ export default function CalendarPage() {
           </div>
         </div>
 
-        <div className="lg:col-span-7 min-w-0">
+        <div className="lg:col-span-7 min-w-0 space-y-3">
+          {selectedAcademicPhases.length > 0 && (
+            <div className="rounded-2xl bg-card border border-border px-4 py-3 space-y-1.5">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-muted">
+                UniKL Academic Calendar 2027/2028
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {selectedAcademicPhases.map((phase) => (
+                  <span
+                    key={phase.id}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border border-border bg-bg text-fg"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{ backgroundColor: phase.color }}
+                    />
+                    <span>
+                      {phase.sessionShortLabel}: {phase.activity}
+                    </span>
+                    <span className="text-[11px] font-medium text-muted hidden sm:inline">
+                      ({formatAcademicDateRange(phase.startDate, phase.endDate)})
+                    </span>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
           <AgendaList
             selectedDate={selectedDate}
             isToday={selectedDate === todayStr}
@@ -308,6 +450,12 @@ export default function CalendarPage() {
           />
         </div>
       </div>
+
+      <AcademicCalendarPanel
+        existingEvents={events}
+        onJumpToDate={handleSelectDate}
+        onImportSessionMilestones={handleImportSessionMilestones}
+      />
 
       <AddEventModal
         open={modalOpen}

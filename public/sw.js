@@ -31,7 +31,7 @@ const SECONDARY_ASSETS = [
   '/icon-maskable-512.png',
   '/apple-icon.png',
   '/favicon.ico',
-  '/unikl-sidebar-logo.jpg',
+  '/unikl-logo-clean.png',
   '/unikl-official-logo-badge.png',
   '/sounds/unikl-notification.wav',
   '/pdf.worker.min.js',
@@ -160,20 +160,31 @@ self.addEventListener('fetch', (event) => {
       (async () => {
         const cache = await caches.open(SHELL_CACHE);
         const normalizedRoute = normalizeNavigationRoute(parsedUrl.pathname);
+        const cachedRoute =
+          (await cache.match(normalizedRoute)) ||
+          (await caches.match(normalizedRoute)) ||
+          (await cache.match('/')) ||
+          (await caches.match('/'));
+
+        const controller =
+          typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timeoutId =
+          cachedRoute && controller
+            ? setTimeout(() => controller.abort(), 2500)
+            : null;
 
         try {
-          const networkResponse = await fetch(event.request);
+          const networkResponse = await fetch(
+            event.request,
+            controller ? { signal: controller.signal } : undefined
+          );
+          if (timeoutId !== null) clearTimeout(timeoutId);
           if (networkResponse && networkResponse.ok) {
             await cache.put(normalizedRoute, networkResponse.clone());
           }
           return networkResponse;
         } catch {
-          const cachedRoute =
-            (await cache.match(normalizedRoute)) ||
-            (await caches.match(normalizedRoute)) ||
-            (await cache.match('/')) ||
-            (await caches.match('/'));
-
+          if (timeoutId !== null) clearTimeout(timeoutId);
           if (cachedRoute) {
             return cachedRoute;
           }

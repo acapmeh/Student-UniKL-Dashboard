@@ -166,18 +166,18 @@ export const DESKTOP_ONBOARDING_STEPS: OnboardingStep[] = [
   },
   {
     id: 'ai-study-helper',
-    badge: 'Button 10 of 10 · Floating AI',
+    badge: 'Button 10 of 10 · Sidebar AI',
     buttonLabel: 'AI Study Helper',
     title: 'Your Personal AI Study Coach',
     description:
-      'Tap this floating sparkle button anytime to turn your live Timetable, Exam Papers, Tasks, Attendance %, and CGPA into ready-to-send prompts for your own AI account.',
+      'Tap AI Study Helper in the sidebar anytime to turn your live Timetable, Exam Papers, Tasks, Attendance %, and CGPA into ready-to-send prompts for your own AI account.',
     highlights: [
       'Choose Gemini, ChatGPT, Claude, Perplexity, or Copilot — synced across your devices',
       'Includes Exam Planner, Task Prioritizer, Attendance Coach, CGPA Strategy, Notes & Ask AI',
     ],
     accent: 'amber',
     targetSelector: '[data-tour="ai-study-helper"]',
-    preferredPlacement: 'left',
+    preferredPlacement: 'right',
   },
 ];
 
@@ -339,18 +339,18 @@ export const MOBILE_ONBOARDING_STEPS: OnboardingStep[] = [
   },
   {
     id: 'ai-study-helper',
-    badge: 'Button 11 of 11 · Floating AI',
+    badge: 'Button 11 of 11 · Inside Menu',
     buttonLabel: 'AI Study Helper',
     title: 'Your Personal AI Study Coach',
     description:
-      'Tap this floating button anytime to build study plans, prioritize deadlines, check 80% attendance safety, or generate mock quizzes in your own AI account.',
+      'Tap AI Study Helper inside the menu anytime to build study plans, prioritize deadlines, check 80% attendance safety, or generate mock quizzes in your own AI account.',
     highlights: [
       'Remembers Gemini, ChatGPT, Claude, Perplexity, or Copilot across phone, tablet & laptop',
     ],
     accent: 'amber',
     targetSelector: '[data-tour="ai-study-helper"]',
     preferredPlacement: 'top',
-    requiresMobileDrawer: false,
+    requiresMobileDrawer: true,
   },
 ];
 

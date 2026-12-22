@@ -6,6 +6,7 @@ import { User, Session } from '@supabase/supabase-js';
 import { PreferredAiProvider, Profile } from '@/lib/types';
 import { DEFAULT_PROFILE, storage, STORAGE_KEYS } from '@/lib/storage';
 import { syncAllEntitiesWithCloud } from '@/lib/cloudSync';
+import { readCachedSupabaseSession, withTimeout } from '@/lib/startupHelper';
 
 interface AuthContextType {
   user: User | null;
@@ -127,28 +128,59 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setIsPasswordRecovery(true);
     }
 
-    supabase.auth
-      .getSession()
-      .then(async ({ data: { session } }) => {
+    if (typeof window !== 'undefined') {
+      setProfile(storage.get<Profile>(STORAGE_KEYS.PROFILE, DEFAULT_PROFILE));
+    }
+
+    withTimeout(supabase.auth.getSession(), 3500, null)
+      .then(async (res) => {
         if (!active) return;
+
+        if (res.timedOut || !res.value) {
+          const cached =
+            typeof window !== 'undefined'
+              ? readCachedSupabaseSession(window.localStorage)
+              : null;
+          if (cached?.user) {
+            setUser(cached.user as unknown as User);
+            setLoading(false);
+            void fetchProfile(cached.user.id, cached.user.user_metadata);
+            void syncAllEntitiesWithCloud(cached.user.id);
+            return;
+          }
+          setLoading(false);
+          return;
+        }
+
+        const {
+          data: { session },
+        } = res.value;
         setSession(session);
         setUser(session?.user ?? null);
+
         if (session?.user) {
-          const pendingMfa = await checkMfaRequirement();
+          const mfaCheck = await withTimeout(checkMfaRequirement(), 2500, false);
           if (!active) return;
-          if (!pendingMfa) {
-            setProfile(storage.get<Profile>(STORAGE_KEYS.PROFILE, DEFAULT_PROFILE));
-            await fetchProfile(session.user.id, session.user.user_metadata);
+          if (!mfaCheck.value) {
+            setLoading(false);
+            void fetchProfile(session.user.id, session.user.user_metadata);
             void syncAllEntitiesWithCloud(session.user.id);
+            return;
           }
         }
         setLoading(false);
       })
       .catch((err) => {
         console.warn('Offline session check fallback:', err);
-        if (active) {
-          setLoading(false);
+        if (!active) return;
+        const cached =
+          typeof window !== 'undefined'
+            ? readCachedSupabaseSession(window.localStorage)
+            : null;
+        if (cached?.user) {
+          setUser(cached.user as unknown as User);
         }
+        setLoading(false);
       });
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
@@ -162,9 +194,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setSession(session);
         setUser(session?.user ?? null);
         if (session?.user) {
-          const pendingMfa = await checkMfaRequirement();
-          if (!pendingMfa) {
-            await fetchProfile(session.user.id, session.user.user_metadata);
+          const mfaCheck = await withTimeout(checkMfaRequirement(), 2500, false);
+          if (!mfaCheck.value) {
+            void fetchProfile(session.user.id, session.user.user_metadata);
           }
         } else {
           setProfile(DEFAULT_PROFILE);

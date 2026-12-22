@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  UNIKL_ACADEMIC_CALENDAR_2027_2028,
+  buildSessionMilestoneEvents,
+  formatAcademicDateRange,
+  getAcademicPhaseDatesInMonth,
+  getAcademicPhasesForDate,
+  getAllAcademicPhases,
+  mergeMilestoneEventsIdempotently,
+} from '../.tmp-test/lib/academicCalendar.js';
+
+test('UNIKL_ACADEMIC_CALENDAR_2027_2028 encodes all 3 sessions and 22 phases from Table 1a', () => {
+  assert.equal(UNIKL_ACADEMIC_CALENDAR_2027_2028.length, 3);
+  assert.equal(UNIKL_ACADEMIC_CALENDAR_2027_2028[0].phases.length, 8);
+  assert.equal(UNIKL_ACADEMIC_CALENDAR_2027_2028[1].phases.length, 6);
+  assert.equal(UNIKL_ACADEMIC_CALENDAR_2027_2028[2].phases.length, 8);
+  assert.equal(getAllAcademicPhases().length, 22);
+});
+
+test('getAcademicPhasesForDate resolves exact boundaries and returns empty outside range', () => {
+  const reg = getAcademicPhasesForDate('2027-02-27');
+  assert.equal(reg.length, 1);
+  assert.equal(reg[0].activity, 'New Intake Registration');
+
+  const midBreakStart = getAcademicPhasesForDate('2027-04-19');
+  const midBreakEnd = getAcademicPhasesForDate('2027-04-25');
+  assert.equal(midBreakStart[0].kind, 'mid-break');
+  assert.equal(midBreakEnd[0].kind, 'mid-break');
+
+  const examStart = getAcademicPhasesForDate('2027-06-21');
+  const examEnd = getAcademicPhasesForDate('2027-07-04');
+  assert.equal(examStart[0].kind, 'exam');
+  assert.equal(examEnd[0].kind, 'exam');
+
+  const lastDay = getAcademicPhasesForDate('2028-03-07');
+  assert.equal(lastDay.length, 1);
+  assert.equal(lastDay[0].kind, 'sem-break');
+
+  assert.deepEqual(getAcademicPhasesForDate('2026-12-22'), []);
+  assert.deepEqual(getAcademicPhasesForDate('2028-03-08'), []);
+  assert.deepEqual(getAcademicPhasesForDate('invalid'), []);
+});
+
+test('getAcademicPhasesForDate returns both overlapping session phases in July and September 2027', () => {
+  const julyOverlap = getAcademicPhasesForDate('2027-07-18');
+  assert.equal(julyOverlap.length, 2);
+  assert.deepEqual(
+    julyOverlap.map((p) => p.sessionId),
+    ['2026-2027-2', '2026-2027-3']
+  );
+  assert.equal(julyOverlap[0].kind, 'sem-break');
+  assert.equal(julyOverlap[1].kind, 'orientation');
+
+  const sepOverlap = getAcademicPhasesForDate('2027-09-26');
+  assert.equal(sepOverlap.length, 2);
+  assert.deepEqual(
+    sepOverlap.map((p) => p.sessionId),
+    ['2026-2027-3', '2027-2028-1']
+  );
+  assert.equal(sepOverlap[0].kind, 'sem-break');
+  assert.equal(sepOverlap[1].kind, 'orientation');
+});
+
+test('getAcademicPhaseDatesInMonth maps June 2027 lectures, revision, and final exam accurately', () => {
+  const juneMap = getAcademicPhaseDatesInMonth(2027, 5); // 0-indexed June
+  assert.equal(juneMap.get('2027-06-15')?.kind, 'lectures');
+  assert.equal(juneMap.get('2027-06-16')?.kind, 'revision');
+  assert.equal(juneMap.get('2027-06-20')?.kind, 'revision');
+  assert.equal(juneMap.get('2027-06-21')?.kind, 'exam');
+  assert.equal(juneMap.get('2027-06-30')?.kind, 'exam');
+});
+
+test('formatAcademicDateRange formats single-day, same-month, same-year, and cross-year ranges', () => {
+  assert.equal(formatAcademicDateRange('2027-02-27', '2027-02-27'), '27 Feb 2027');
+  assert.equal(formatAcademicDateRange('2027-04-19', '2027-04-25'), '19 – 25 Apr 2027');
+  assert.equal(formatAcademicDateRange('2027-06-21', '2027-07-04'), '21 Jun – 4 Jul 2027');
+  assert.equal(formatAcademicDateRange('2027-11-29', '2028-01-14'), '29 Nov 2027 – 14 Jan 2028');
+});
+
+test('buildSessionMilestoneEvents and mergeMilestoneEventsIdempotently avoid duplicates on repeat imports', () => {
+  const nowIso = '2026-12-22T14:00:00.000Z';
+  const incoming = buildSessionMilestoneEvents('2026-2027-2', nowIso);
+  assert.equal(incoming.length, 8);
+  assert.equal(incoming[0].id, 'acad-2026-2027-2-registration');
+  assert.equal(incoming[0].title, '[UniKL Mar 2027] New Intake Registration');
+  assert.equal(incoming[6].type, 'Test');
+
+  const existing = [
+    {
+      id: 'personal-1',
+      title: 'Club Meeting',
+      type: 'Event',
+      date: '2027-03-10',
+      allDay: true,
+    },
+  ];
+
+  const first = mergeMilestoneEventsIdempotently(existing, incoming);
+  assert.equal(first.addedCount, 8);
+  assert.equal(first.updatedCount, 0);
+  assert.equal(first.merged.length, 9);
+
+  const second = mergeMilestoneEventsIdempotently(first.merged, incoming);
+  assert.equal(second.addedCount, 0);
+  assert.equal(second.updatedCount, 8);
+  assert.equal(second.merged.length, 9);
+});

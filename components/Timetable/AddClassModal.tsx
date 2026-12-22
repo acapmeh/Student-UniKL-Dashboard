@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { X, AlertTriangle, Clock, MapPin, BookOpen, User, Globe, Search } from 'lucide-react';
 import { ClassEntry, ClassType, StudyPlanData } from '@/lib/types';
 import { STORAGE_KEYS, storage } from '@/lib/storage';
@@ -55,6 +56,29 @@ export function AddClassModal({
   const [studyPlan, setStudyPlan] = useState<StudyPlanData | null>(null);
   const [planSearch, setPlanSearch] = useState('');
   const [selectedPlanCode, setSelectedPlanCode] = useState('CUSTOM');
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [isOpen, onClose]);
 
   useEffect(() => {
     const plan = storage.get<StudyPlanData | null>(STORAGE_KEYS.STUDY_PLAN, null);
@@ -102,7 +126,7 @@ export function AddClassModal({
     [studyPlan, code]
   );
 
-  if (!isOpen) return null;
+  if (!mounted || !isOpen) return null;
 
   const checkForCollision = (): boolean => {
     if (startTime >= endTime) {
@@ -166,32 +190,50 @@ export function AddClassModal({
     onClose();
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fadeIn">
-      <div className="relative w-full max-w-xl rounded-2xl bg-card border border-border shadow-card overflow-hidden">
-        {/* Header */}
-        <div className="flex items-center justify-between p-6 border-b border-border bg-bg/50">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-accent/20 text-accent flex items-center justify-center font-bold">
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-sm animate-fadeIn"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="add-class-modal-title"
+        className="relative w-full sm:max-w-xl max-h-[92dvh] sm:max-h-[88dvh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-card border border-b-0 sm:border-b border-border shadow-card overflow-hidden"
+      >
+        {/* Mobile drag handle */}
+        <div className="sm:hidden flex justify-center pt-2.5 pb-0.5 shrink-0">
+          <div className="w-10 h-1 rounded-full bg-border" />
+        </div>
+
+        {/* Pinned Header */}
+        <div className="shrink-0 flex items-center justify-between px-4 py-3.5 sm:p-5 border-b border-border bg-bg/50">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 shrink-0 rounded-xl bg-accent/20 text-accent flex items-center justify-center font-bold">
               <BookOpen size={20} />
             </div>
-            <div>
-              <h2 className="text-lg font-bold text-fg">
+            <div className="min-w-0">
+              <h2 id="add-class-modal-title" className="text-base sm:text-lg font-bold text-fg truncate">
                 {editingClass ? 'Edit Schedule Slot' : 'Add Class to Weekly Schedule'}
               </h2>
-              <p className="text-xs text-muted">Enter subject code, name, lecturer & venue</p>
+              <p className="text-xs text-muted truncate">Enter subject code, name, lecturer & venue</p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-2 rounded-xl text-muted hover:text-fg hover:bg-card-hover transition-colors"
+            aria-label="Close modal"
+            className="shrink-0 p-2 rounded-xl text-muted hover:text-fg hover:bg-card-hover transition-colors cursor-pointer"
           >
             <X size={20} />
           </button>
         </div>
 
-        {/* Form Body with larger inputs */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-4 max-h-[80vh] overflow-y-auto text-sm">
+        {/* Scrollable Form Body + Pinned Footer */}
+        <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-4 text-sm">
           {conflictError && (
             <div className="p-4 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs flex items-start gap-2.5">
               <AlertTriangle size={18} className="shrink-0 text-rose-400 mt-0.5" />
@@ -440,8 +482,10 @@ export function AddClassModal({
           {/* Subject Color Theme & Custom Picture-4 Style Picker */}
           <SubjectColorPicker value={color} onChange={setColor} />
 
-          {/* Actions */}
-          <div className="pt-4 border-t border-border flex items-center justify-between">
+          </div>
+
+          {/* Pinned Actions Footer */}
+          <div className="shrink-0 px-4 sm:px-6 py-3.5 pb-[calc(0.875rem+env(safe-area-inset-bottom,0px))] sm:pb-4 border-t border-border bg-card flex items-center justify-between gap-2">
             {editingClass && onDelete ? (
               <button
                 type="button"
@@ -449,30 +493,44 @@ export function AddClassModal({
                   onDelete(editingClass.id);
                   onClose();
                 }}
-                className="px-4 py-2.5 rounded-xl text-xs font-bold text-rose-400 hover:bg-rose-500/10 transition-colors"
+                className="min-h-[44px] px-3 sm:px-4 py-2 rounded-xl text-xs font-bold text-rose-400 hover:bg-rose-500/10 transition-colors whitespace-nowrap cursor-pointer"
               >
-                Delete Slot
+                <span>Delete</span>
+                <span className="hidden sm:inline"> Slot</span>
               </button>
-            ) : <div />}
+            ) : (
+              <div />
+            )}
 
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={onClose}
-                className="px-5 py-2.5 rounded-xl text-xs font-semibold text-muted hover:text-fg hover:bg-card-hover transition-colors"
+                className="min-h-[44px] px-3.5 sm:px-5 py-2 rounded-xl text-xs font-semibold text-muted hover:text-fg hover:bg-card-hover transition-colors whitespace-nowrap cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="px-6 py-2.5 rounded-xl text-xs font-bold bg-accent text-accent-fg hover:opacity-90 shadow-glow transition-all"
+                className="min-h-[44px] px-4 sm:px-6 py-2 rounded-xl text-xs font-bold bg-accent text-accent-fg hover:opacity-90 shadow-glow transition-all whitespace-nowrap cursor-pointer"
               >
-                {editingClass ? 'Save Changes' : 'Add to Schedule'}
+                {editingClass ? (
+                  <>
+                    <span className="sm:hidden">Save</span>
+                    <span className="hidden sm:inline">Save Changes</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="sm:hidden">Save</span>
+                    <span className="hidden sm:inline">Add to Schedule</span>
+                  </>
+                )}
               </button>
             </div>
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

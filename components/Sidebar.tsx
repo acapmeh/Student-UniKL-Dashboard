@@ -21,6 +21,7 @@ import {
   Download,
   QrCode,
   Compass,
+  Sparkles,
 } from 'lucide-react';
 import { useAuth } from './Auth/AuthProvider';
 import { DEFAULT_PROFILE, DEFAULT_TASKS, storage, STORAGE_KEYS } from '@/lib/storage';
@@ -168,7 +169,7 @@ export function Sidebar() {
             <div className="bg-white px-2 py-1 rounded-xl shadow-xs border-2 border-[#F0A71B] shadow-[0_0_10px_rgba(240,167,27,0.25)] flex items-center">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src="/unikl-sidebar-logo.jpg"
+                src="/unikl-logo-clean.png"
                 alt="UniKL Logo"
                 className="h-7 w-auto object-contain"
               />
@@ -203,7 +204,7 @@ export function Sidebar() {
             <div className="w-full bg-white px-3 py-2 rounded-2xl shadow-sm border-2 border-[#F0A71B] shadow-[0_0_14px_rgba(240,167,27,0.25)] flex items-center justify-center hover:scale-[1.02] transition-transform">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src="/unikl-sidebar-logo.jpg"
+                src="/unikl-logo-clean.png"
                 alt="Universiti Kuala Lumpur Logo"
                 className="h-10 sm:h-11 w-auto max-h-12 object-contain"
               />
@@ -301,6 +302,19 @@ export function Sidebar() {
 
         {/* Footer Profile Mini Card */}
         <div className="p-4 border-t border-border bg-card space-y-2">
+          <button
+            type="button"
+            data-tour="ai-study-helper"
+            onClick={() => {
+              setMobileOpen(false);
+              window.dispatchEvent(new Event('unikl_open_ai_study_helper'));
+            }}
+            className="w-full py-2.5 px-3 rounded-2xl bg-accent/15 hover:bg-accent/25 text-accent border border-accent/40 text-xs font-extrabold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+          >
+            <Sparkles size={15} />
+            AI Study Helper
+          </button>
+
           <button
             type="button"
             onClick={() => {

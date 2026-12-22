@@ -33,7 +33,7 @@ test('desktop and mobile onboarding steps target live navigation buttons cleanly
     assert.ok(step.buttonLabel.length > 0);
   }
 
-  assert.equal(mobileAiStep.requiresMobileDrawer, false);
+  assert.equal(mobileAiStep.requiresMobileDrawer, true);
   assert.equal(mobileAiStep.targetSelector, '[data-tour="ai-study-helper"]');
   assert.equal(
     DESKTOP_ONBOARDING_STEPS[9].targetSelector,

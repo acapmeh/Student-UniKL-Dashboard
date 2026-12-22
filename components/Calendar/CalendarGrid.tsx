@@ -4,6 +4,7 @@ import React from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { buildMonthGrid } from '@/lib/calendarHelper';
+import type { AcademicCalendarPhase } from '@/lib/academicCalendar';
 
 const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'] as const;
 
@@ -29,6 +30,7 @@ interface CalendarGridProps {
   selectedDate: string;
   markedDates: Set<string>;
   dateDotColors?: Map<string, string>;
+  academicPhaseDates?: Map<string, AcademicCalendarPhase>;
   direction: number;
   onPrevMonth: () => void;
   onNextMonth: () => void;
@@ -43,6 +45,7 @@ export function CalendarGrid({
   selectedDate,
   markedDates,
   dateDotColors,
+  academicPhaseDates,
   direction,
   onPrevMonth,
   onNextMonth,
@@ -126,15 +129,21 @@ export function CalendarGrid({
               const isSelected = cell.date === selectedDate;
               const isMarked = markedDates.has(cell.date);
               const dotColor = dateDotColors?.get(cell.date);
+              const academicPhase = cell.inMonth ? academicPhaseDates?.get(cell.date) : undefined;
 
               return (
                 <button
                   key={cell.date}
                   type="button"
                   onClick={() => onSelectDate(cell.date)}
-                  aria-label={cell.date}
+                  aria-label={
+                    academicPhase
+                      ? `${cell.date} — ${academicPhase.activity}`
+                      : cell.date
+                  }
                   aria-pressed={isSelected}
-                  className={`relative h-10 sm:h-11 rounded-2xl flex flex-col items-center justify-center text-xs sm:text-sm transition-colors cursor-pointer select-none ${
+                  title={academicPhase ? `${academicPhase.sessionShortLabel}: ${academicPhase.activity}` : undefined}
+                  className={`relative h-10 sm:h-11 rounded-2xl flex flex-col items-center justify-center text-xs sm:text-sm transition-colors cursor-pointer select-none overflow-hidden ${
                     isSelected
                       ? 'bg-accent text-accent-fg font-black shadow-sm'
                       : cell.isToday
@@ -156,6 +165,13 @@ export function CalendarGrid({
                           ? { backgroundColor: dotColor }
                           : undefined
                       }
+                    />
+                  )}
+                  {academicPhase && !isSelected && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute bottom-0 left-1.5 right-1.5 h-[3px] rounded-full opacity-80"
+                      style={{ backgroundColor: academicPhase.color }}
                     />
                   )}
                 </button>

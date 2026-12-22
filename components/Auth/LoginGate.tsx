@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useAuth } from './AuthProvider';
 import {
   Lock,
@@ -82,21 +82,48 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
   const [lookupResultEmail, setLookupResultEmail] = useState<string | null>(null);
   const [lookupAttempted, setLookupAttempted] = useState(false);
   const [recoveryDone, setRecoveryDone] = useState(false);
+  const [slowLoad, setSlowLoad] = useState(false);
 
-  // If loading, show elegant UniKL splash
+  useEffect(() => {
+    if (!loading) {
+      setSlowLoad(false);
+      return;
+    }
+    const timer = setTimeout(() => setSlowLoad(true), 4000);
+    return () => clearTimeout(timer);
+  }, [loading]);
+
+  // If loading, show clean UniKL splash (with Tap to Reload fallback if connection stalls)
   if (loading) {
     return (
       <div className="min-h-screen bg-[#081226] flex flex-col items-center justify-center p-6 text-center">
-        <div className="bg-white p-4 rounded-3xl border-2 border-[#F0A71B] shadow-[0_0_25px_rgba(240,167,27,0.3)] mb-6 animate-pulse">
+        <div className="bg-white px-5 py-4 rounded-3xl border-2 border-[#F0A71B] shadow-[0_0_25px_rgba(240,167,27,0.3)] mb-6">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            src="/unikl-sidebar-logo.jpg"
+            src="/unikl-logo-clean.png"
             alt="Universiti Kuala Lumpur"
-            className="h-14 w-auto object-contain"
+            className="h-14 sm:h-16 w-auto max-w-[72vw] object-contain"
           />
         </div>
-        <div className="w-8 h-8 border-3 border-[#F0A71B] border-t-transparent rounded-full animate-spin mb-4" />
-        <p className="text-sm font-bold text-slate-300">Connecting to UniKL Student Portal...</p>
+        <div className="w-8 h-8 border-[3px] border-[#F0A71B] border-t-transparent rounded-full animate-spin mb-4" />
+        <p className="text-sm font-bold text-slate-200 max-w-xs mx-auto leading-snug">
+          Connecting to UniKL Student Portal...
+        </p>
+        {slowLoad && (
+          <div className="mt-4 space-y-2.5">
+            <p className="text-xs text-slate-400">
+              Connection is taking longer than usual.
+            </p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#F0A71B] hover:bg-[#d89415] text-[#081226] text-xs font-black transition-colors cursor-pointer"
+            >
+              <RefreshCw size={13} />
+              Tap to Reload
+            </button>
+          </div>
+        )}
       </div>
     );
   }
@@ -438,7 +465,7 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
           <div className="bg-white px-3 py-1.5 rounded-2xl border-2 border-[#F0A71B] shadow-[0_0_14px_rgba(240,167,27,0.25)] flex items-center">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src="/unikl-sidebar-logo.jpg"
+              src="/unikl-logo-clean.png"
               alt="UniKL Logo"
               className="h-8 sm:h-9 w-auto object-contain"
             />

@@ -123,6 +123,16 @@ export function AiStudyHelperFab() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open]);
 
+  useEffect(() => {
+    const handleOpen = () => {
+      loadSnapshot();
+      setCopiedBanner(null);
+      setOpen(true);
+    };
+    window.addEventListener('unikl_open_ai_study_helper', handleOpen);
+    return () => window.removeEventListener('unikl_open_ai_study_helper', handleOpen);
+  }, [loadSnapshot]);
+
   const subjectOptions = useMemo(
     () => buildTimetableExamOptions(classes, []),
     [classes]
@@ -233,23 +243,7 @@ export function AiStudyHelperFab() {
 
   return (
     <>
-      {/* Floating Action Button */}
-      <button
-        type="button"
-        data-tour="ai-study-helper"
-        onClick={() => {
-          loadSnapshot();
-          setCopiedBanner(null);
-          setOpen(true);
-        }}
-        aria-label="Open AI Study Helper"
-        className="fixed right-4 bottom-[calc(5.25rem+var(--safe-bottom))] lg:bottom-6 lg:right-6 z-[34] inline-flex items-center gap-2 px-4 py-3 rounded-full bg-accent text-accent-fg font-black text-xs sm:text-sm shadow-[0_10px_28px_rgba(240,167,27,0.4)] hover:scale-[1.03] active:scale-[0.98] border-2 border-card transition-transform cursor-pointer"
-      >
-        <Sparkles size={17} className="shrink-0" />
-        <span>AI Study Helper</span>
-      </button>
-
-      {/* AI Helper Sheet / Modal */}
+      {/* AI Helper Sheet / Modal (opened from Sidebar) */}
       {open && (
         <div
           className="fixed inset-0 z-[60] bg-black/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-2 sm:p-4"
