@@ -44,6 +44,20 @@ interface DbExam {
   updated_at: string | null;
 }
 
+interface DbAcademicPhase {
+  id: string;
+  session_id: string;
+  session_title: string;
+  session_code: string;
+  session_short_label: string;
+  activity: string;
+  kind: string;
+  start_date: string;
+  end_date: string;
+  duration_label: string;
+  updated_at: string | null;
+}
+
 interface NormalizedPayload {
   uid: string;
   summary: string;
@@ -322,6 +336,23 @@ function normalizeExam(exam: DbExam): NormalizedPayload | null {
   };
 }
 
+function normalizeAcademicPhase(phase: DbAcademicPhase): NormalizedPayload | null {
+  const startParts = parseDateParts(phase.start_date);
+  const endParts = parseDateParts(phase.end_date);
+  if (!startParts || !endParts) return null;
+
+  return {
+    uid: `unikl-acad-${sanitizeUidToken(phase.id)}@${ICS_DOMAIN}`,
+    summary: `[UniKL ${phase.session_short_label}] ${phase.activity}`,
+    description: `Academic Calendar ${phase.session_code} (${phase.duration_label})`,
+    location: "Universiti Kuala Lumpur (UniKL)",
+    allDay: true,
+    startStamp: formatDateYMD(startParts.year, startParts.month, startParts.day),
+    endStamp: nextDateYMD(phase.end_date) || formatDateYMD(endParts.year, endParts.month, endParts.day),
+    updatedAt: phase.updated_at,
+  };
+}
+
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
@@ -379,7 +410,7 @@ Deno.serve(async (req: Request) => {
 
   const userId = profile.id as string;
 
-  const [eventsRes, tasksRes, examsRes] = await Promise.all([
+  const [eventsRes, tasksRes, examsRes, academicRes] = await Promise.all([
     admin
       .from("calendar_events")
       .select("id,title,type,date,all_day,start_time,end_time,location,notes,updated_at")
@@ -393,10 +424,22 @@ Deno.serve(async (req: Request) => {
       .from("exams")
       .select("id,course_code,course_name,exam_date,start_time,end_time,venue,seat_number,updated_at")
       .eq("user_id", userId),
+    admin
+      .from("academic_calendar_phases")
+      .select("id,session_id,session_title,session_code,session_short_label,activity,kind,start_date,end_date,duration_label,updated_at")
+      .order("sort_order", { ascending: true }),
   ]);
 
+  const globalAcademicRows = (academicRes.data as DbAcademicPhase[] | null) || [];
+  const globalAcadEventIds = new Set(globalAcademicRows.map((p) => `acad-${p.id}`));
+
   const vEventLines: string[] = [];
+  for (const row of globalAcademicRows) {
+    const normalized = normalizeAcademicPhase(row);
+    if (normalized) vEventLines.push(...serializePayload(normalized));
+  }
   for (const row of (eventsRes.data as DbCalendarEvent[] | null) || []) {
+    if (globalAcadEventIds.has(row.id)) continue;
     const normalized = normalizeEvent(row);
     if (normalized) vEventLines.push(...serializePayload(normalized));
   }

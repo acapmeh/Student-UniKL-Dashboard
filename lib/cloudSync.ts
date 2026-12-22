@@ -47,6 +47,12 @@ import {
   filterOutUneditedSamples,
   reconcileCollectionWithCloud,
 } from './cloudReconcileHelper';
+import {
+  ACADEMIC_PHASE_COLORS,
+  AcademicCalendarPhase,
+  AcademicPhaseKind,
+  getAllAcademicPhases,
+} from './academicCalendar';
 import type { NotificationPreferences } from './notificationHelper';
 import type { SerializedPushSubscription } from './pushHelper';
 import { hadLegacyAdvisorSample, sanitizeAdvisor } from './advisorHelper';
@@ -1461,6 +1467,103 @@ export async function triggerDelayedTestPush(
       failed: 0,
       subscriptionCount: 0,
       error: err instanceof Error ? err.message : 'Unable to send background push test.',
+    };
+  }
+}
+
+export async function loadGlobalAcademicCalendarPhases(): Promise<AcademicCalendarPhase[]> {
+  const fallback = storage.get<AcademicCalendarPhase[]>(
+    STORAGE_KEYS.ACADEMIC_CALENDAR,
+    getAllAcademicPhases()
+  );
+  if (!isOnlineBrowser()) return fallback.length > 0 ? fallback : getAllAcademicPhases();
+
+  try {
+    const { data, error } = await supabase
+      .from('academic_calendar_phases')
+      .select('*')
+      .order('sort_order', { ascending: true })
+      .order('start_date', { ascending: true });
+
+    if (error || !data || data.length === 0) {
+      return fallback.length > 0 ? fallback : getAllAcademicPhases();
+    }
+
+    const mapped: AcademicCalendarPhase[] = data.map((row) => {
+      const kind = (row.kind in ACADEMIC_PHASE_COLORS
+        ? row.kind
+        : 'lectures') as AcademicPhaseKind;
+      return {
+        id: row.id as string,
+        sessionId: row.session_id as string,
+        sessionLabel: row.session_title as string,
+        sessionCode: row.session_code as string,
+        sessionShortLabel: row.session_short_label as string,
+        isShortSem: Boolean(row.is_short_sem),
+        activity: row.activity as string,
+        kind,
+        startDate: row.start_date as string,
+        endDate: row.end_date as string,
+        durationLabel: row.duration_label as string,
+        color: ACADEMIC_PHASE_COLORS[kind],
+        sortOrder: typeof row.sort_order === 'number' ? row.sort_order : 0,
+        updatedAt: (row.updated_at as string) || undefined,
+      };
+    });
+
+    storage.set(STORAGE_KEYS.ACADEMIC_CALENDAR, mapped);
+    return mapped;
+  } catch (err) {
+    console.warn('Offline fallback for global academic calendar:', err);
+    return fallback.length > 0 ? fallback : getAllAcademicPhases();
+  }
+}
+
+export async function upsertGlobalAcademicPhase(
+  phase: AcademicCalendarPhase
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const { error } = await supabase.from('academic_calendar_phases').upsert({
+      id: phase.id,
+      session_id: phase.sessionId,
+      session_title: phase.sessionLabel,
+      session_code: phase.sessionCode || phase.sessionId,
+      session_short_label: phase.sessionShortLabel,
+      is_short_sem: Boolean(phase.isShortSem),
+      activity: phase.activity,
+      kind: phase.kind,
+      start_date: phase.startDate,
+      end_date: phase.endDate,
+      duration_label: phase.durationLabel,
+      sort_order: phase.sortOrder ?? 100,
+      updated_at: new Date().toISOString(),
+    });
+    if (error) return { ok: false, error: error.message };
+    await loadGlobalAcademicCalendarPhases();
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to save academic calendar phase.',
+    };
+  }
+}
+
+export async function deleteGlobalAcademicPhase(
+  id: string
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const { error } = await supabase
+      .from('academic_calendar_phases')
+      .delete()
+      .eq('id', id);
+    if (error) return { ok: false, error: error.message };
+    await loadGlobalAcademicCalendarPhases();
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to delete academic calendar phase.',
     };
   }
 }

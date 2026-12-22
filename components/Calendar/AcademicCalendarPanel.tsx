@@ -9,6 +9,7 @@ import {
   GraduationCap,
 } from 'lucide-react';
 import {
+  AcademicCalendarSession,
   AcademicSessionId,
   UNIKL_ACADEMIC_CALENDAR_2027_2028,
   formatAcademicDateRange,
@@ -16,23 +17,27 @@ import {
 import type { CalendarEvent } from '@/lib/types';
 
 interface AcademicCalendarPanelProps {
+  sessions?: AcademicCalendarSession[];
   existingEvents: CalendarEvent[];
   onJumpToDate: (dateStr: string) => void;
   onImportSessionMilestones: (sessionId: AcademicSessionId) => void;
 }
 
 export function AcademicCalendarPanel({
+  sessions = UNIKL_ACADEMIC_CALENDAR_2027_2028,
   existingEvents,
   onJumpToDate,
   onImportSessionMilestones,
 }: AcademicCalendarPanelProps) {
   const [expanded, setExpanded] = useState(true);
-  const [activeSessionId, setActiveSessionId] =
-    useState<AcademicSessionId>('2026-2027-2');
+  const [activeSessionId, setActiveSessionId] = useState<AcademicSessionId>(
+    sessions[0]?.id || '2026-2027-2'
+  );
   const [justImportedId, setJustImportedId] = useState<AcademicSessionId | null>(null);
 
   const activeSession =
-    UNIKL_ACADEMIC_CALENDAR_2027_2028.find((s) => s.id === activeSessionId) ??
+    sessions.find((s) => s.id === activeSessionId) ??
+    sessions[0] ??
     UNIKL_ACADEMIC_CALENDAR_2027_2028[0];
 
   const existingIds = new Set(existingEvents.map((e) => e.id));
@@ -66,7 +71,7 @@ export function AcademicCalendarPanel({
               UniKL Academic Calendar 2027/2028
             </h2>
             <p className="text-xs text-muted truncate">
-              14w – 7w – 14w Programmes • Tap any row to jump on calendar
+              Shared across all UniKL Hub accounts & Phone Calendar (.ics) • Tap any row to jump
             </p>
           </div>
         </div>
@@ -81,7 +86,7 @@ export function AcademicCalendarPanel({
           {/* Session Tabs + 1-Click Milestone Import */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3">
             <div className="flex flex-wrap items-center gap-1.5 bg-bg p-1 rounded-2xl border border-border w-fit">
-              {UNIKL_ACADEMIC_CALENDAR_2027_2028.map((session) => {
+              {sessions.map((session) => {
                 const isActive = session.id === activeSession.id;
                 return (
                   <button

@@ -11,11 +11,14 @@ import {
   X,
 } from 'lucide-react';
 import {
+  AcademicCalendarPhase,
   AcademicSessionId,
   buildSessionMilestoneEvents,
   formatAcademicDateRange,
   getAcademicPhaseDatesInMonth,
   getAcademicPhasesForDate,
+  getAllAcademicPhases,
+  groupAcademicPhasesToSessions,
   mergeMilestoneEventsIdempotently,
 } from '@/lib/academicCalendar';
 import {
@@ -34,6 +37,7 @@ import {
 import type { CalendarEvent, ExamPaper, TaskItem } from '@/lib/types';
 import {
   loadAndMergeCalendarEvents,
+  loadGlobalAcademicCalendarPhases,
   syncRecordDelete,
   syncRecordUpsert,
 } from '@/lib/cloudSync';
@@ -74,6 +78,9 @@ export default function CalendarPage() {
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [exams, setExams] = useState<ExamPaper[]>([]);
+  const [academicPhases, setAcademicPhases] = useState<AcademicCalendarPhase[]>(() =>
+    getAllAcademicPhases()
+  );
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<CalendarEvent | null>(null);
@@ -111,12 +118,22 @@ export default function CalendarPage() {
     );
     setTasks(storage.get<TaskItem[]>(STORAGE_KEYS.TASKS, DEFAULT_TASKS));
     setExams(storage.get<ExamPaper[]>(STORAGE_KEYS.EXAMS, DEFAULT_EXAMS));
+    const cachedAcademic = storage.get<AcademicCalendarPhase[]>(
+      STORAGE_KEYS.ACADEMIC_CALENDAR,
+      []
+    );
+    if (cachedAcademic.length > 0) {
+      setAcademicPhases(cachedAcademic);
+    }
   }, []);
 
   useEffect(() => {
     loadLocalData();
     void loadAndMergeCalendarEvents(user?.id).then((merged) => {
       setEvents(merged);
+    });
+    void loadGlobalAcademicCalendarPhases().then((phases) => {
+      setAcademicPhases(phases);
     });
 
     const handleStorage = () => loadLocalData();
@@ -158,17 +175,22 @@ export default function CalendarPage() {
     [selectedDate, events, tasks, exams]
   );
 
+  const academicSessions = useMemo(
+    () => groupAcademicPhasesToSessions(academicPhases),
+    [academicPhases]
+  );
+
   const academicPhaseDates = useMemo(
     () =>
       showAcademicOverlay
-        ? getAcademicPhaseDatesInMonth(viewYear, viewMonth)
+        ? getAcademicPhaseDatesInMonth(viewYear, viewMonth, academicPhases)
         : undefined,
-    [showAcademicOverlay, viewYear, viewMonth]
+    [showAcademicOverlay, viewYear, viewMonth, academicPhases]
   );
 
   const selectedAcademicPhases = useMemo(
-    () => (showAcademicOverlay ? getAcademicPhasesForDate(selectedDate) : []),
-    [showAcademicOverlay, selectedDate]
+    () => (showAcademicOverlay ? getAcademicPhasesForDate(selectedDate, academicPhases) : []),
+    [showAcademicOverlay, selectedDate, academicPhases]
   );
 
   const handlePrevMonth = () => {
@@ -250,7 +272,11 @@ export default function CalendarPage() {
   };
 
   const handleImportSessionMilestones = (sessionId: AcademicSessionId) => {
-    const incoming = buildSessionMilestoneEvents(sessionId);
+    const incoming = buildSessionMilestoneEvents(
+      sessionId,
+      new Date().toISOString(),
+      academicSessions
+    );
     const { merged, addedCount, updatedCount } = mergeMilestoneEventsIdempotently(
       events,
       incoming
@@ -452,6 +478,7 @@ export default function CalendarPage() {
       </div>
 
       <AcademicCalendarPanel
+        sessions={academicSessions}
         existingEvents={events}
         onJumpToDate={handleSelectDate}
         onImportSessionMilestones={handleImportSessionMilestones}

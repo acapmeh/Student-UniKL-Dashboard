@@ -94,6 +94,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               : data.onboarding_completed === false
               ? false
               : undefined,
+          isAdmin: data.is_admin === true,
           preferredAi: (data.preferred_ai as PreferredAiProvider) || 'gemini',
           advisor: data.advisor || undefined,
           updatedAt: data.updated_at || data.created_at,

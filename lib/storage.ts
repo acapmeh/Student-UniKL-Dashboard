@@ -21,6 +21,7 @@ export const STORAGE_KEYS = {
   TASKS: `${PREFIX}tasks`,
   EXAMS: `${PREFIX}exams`,
   CALENDAR_EVENTS: `${PREFIX}calendar_events`,
+  ACADEMIC_CALENDAR: `${PREFIX}academic_calendar`,
   POMODORO_SETTINGS: `${PREFIX}pomodoro_settings`,
   POMODORO_STATE: `${PREFIX}pomodoro_state`,
   POMODORO_STATS: `${PREFIX}pomodoro_stats`,

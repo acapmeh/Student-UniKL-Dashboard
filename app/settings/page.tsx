@@ -6,6 +6,7 @@ import { ThemePresets } from '@/components/Settings/ThemePresets';
 import { ProfileForm } from '@/components/Settings/ProfileForm';
 import { InstallAppCard } from '@/components/Settings/InstallAppCard';
 import { ChangePasswordCard } from '@/components/Settings/ChangePasswordCard';
+import { AdminConsoleCard } from '@/components/Settings/AdminConsoleCard';
 
 export default function SettingsPage() {
   return (
@@ -54,6 +55,9 @@ export default function SettingsPage() {
 
       {/* Account Security & Change Password */}
       <ChangePasswordCard />
+
+      {/* Private Owner Admin Console (hidden for non-admin accounts) */}
+      <AdminConsoleCard />
     </div>
   );
 }

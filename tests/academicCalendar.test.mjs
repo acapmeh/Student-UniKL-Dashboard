@@ -7,7 +7,9 @@ import {
   getAcademicPhaseDatesInMonth,
   getAcademicPhasesForDate,
   getAllAcademicPhases,
+  groupAcademicPhasesToSessions,
   mergeMilestoneEventsIdempotently,
+  validateAcademicPhaseDraft,
 } from '../.tmp-test/lib/academicCalendar.js';
 
 test('UNIKL_ACADEMIC_CALENDAR_2027_2028 encodes all 3 sessions and 22 phases from Table 1a', () => {
@@ -105,4 +107,60 @@ test('buildSessionMilestoneEvents and mergeMilestoneEventsIdempotently avoid dup
   assert.equal(second.addedCount, 0);
   assert.equal(second.updatedCount, 8);
   assert.equal(second.merged.length, 9);
+});
+
+test('groupAcademicPhasesToSessions groups custom future sessions chronologically and supports live overrides', () => {
+  const custom = [
+    ...getAllAcademicPhases(),
+    {
+      id: '2028-2029-1-exam',
+      sessionId: '2028-2029-1',
+      sessionLabel: 'MARCH 2028',
+      sessionCode: '2028/2029-1',
+      sessionShortLabel: 'Mar 2028',
+      isShortSem: false,
+      activity: 'Final Examination',
+      kind: 'exam',
+      startDate: '2028-06-20',
+      endDate: '2028-07-02',
+      durationLabel: '2 weeks',
+      color: '#EF4444',
+      sortOrder: 30,
+    },
+  ];
+  const sessions = groupAcademicPhasesToSessions(custom);
+  assert.equal(sessions.length, 4);
+  assert.equal(sessions[3].id, '2028-2029-1');
+  assert.equal(getAcademicPhasesForDate('2028-06-25', custom)[0].sessionShortLabel, 'Mar 2028');
+  assert.equal(getAcademicPhaseDatesInMonth(2028, 5, custom).get('2028-06-25')?.kind, 'exam');
+});
+
+test('validateAcademicPhaseDraft validates required fields and date ordering', () => {
+  assert.ok(validateAcademicPhaseDraft({}).length >= 5);
+  assert.deepEqual(
+    validateAcademicPhaseDraft({
+      sessionId: '2028-2029-1',
+      sessionLabel: 'MARCH 2028',
+      sessionShortLabel: 'Mar 2028',
+      activity: 'Lectures',
+      kind: 'lectures',
+      startDate: '2028-04-10',
+      endDate: '2028-04-01',
+      durationLabel: '1 week',
+    }),
+    ['End date must be on or after start date.']
+  );
+  assert.deepEqual(
+    validateAcademicPhaseDraft({
+      sessionId: '2028-2029-1',
+      sessionLabel: 'MARCH 2028',
+      sessionShortLabel: 'Mar 2028',
+      activity: 'Lectures',
+      kind: 'lectures',
+      startDate: '2028-04-01',
+      endDate: '2028-05-15',
+      durationLabel: '7 weeks',
+    }),
+    []
+  );
 });

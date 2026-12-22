@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import {
   Clock,
@@ -11,19 +12,27 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { storage, STORAGE_KEYS, DEFAULT_TASKS } from '@/lib/storage';
-import { TaskItem, TaskType } from '@/lib/types';
+import { storage, STORAGE_KEYS, DEFAULT_TASKS, DEFAULT_TIMETABLE } from '@/lib/storage';
+import { ClassEntry, TaskItem, TaskType } from '@/lib/types';
+import {
+  buildTimetableExamOptions,
+  findTimetableExamOption,
+} from '@/lib/examSubjectHelper';
 import { UrgencyBadgePill } from '@/components/Tasks/UrgencyBadgePill';
 import { useAuth } from '@/components/Auth/AuthProvider';
 import { loadAndMergeTasks, syncRecordUpsert } from '@/lib/cloudSync';
 
 export function DeadlineTrackerWidget() {
   const [tasks, setTasks] = useState<TaskItem[]>([]);
+  const [classes, setClasses] = useState<ClassEntry[]>([]);
   const { user } = useAuth();
   const [isAddOpen, setIsAddOpen] = useState(false);
+  const [courseSelection, setCourseSelection] = useState<string>('CUSTOM');
+  const [mounted, setMounted] = useState(false);
   const [newTask, setNewTask] = useState<Partial<TaskItem>>({
     title: '',
-    courseCode: 'CSD 201',
+    courseCode: '',
+    courseName: '',
     type: 'Assignment',
     dueDate: new Date().toISOString().split('T')[0],
     dueTime: '23:59',
@@ -32,10 +41,53 @@ export function DeadlineTrackerWidget() {
     submissionLink: 'https://vle.unikl.edu.my/',
   });
 
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    if (!isAddOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsAddOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [isAddOpen]);
+
+  const subjectOptions = useMemo(
+    () => buildTimetableExamOptions(classes, []),
+    [classes]
+  );
+
   const loadTasks = () => {
     const list = storage.get<TaskItem[]>(STORAGE_KEYS.TASKS, DEFAULT_TASKS);
     setTasks(list);
+    setClasses(storage.get<ClassEntry[]>(STORAGE_KEYS.TIMETABLE, DEFAULT_TIMETABLE));
   };
+
+  useEffect(() => {
+    if (!isAddOpen) return;
+    const firstOpt = subjectOptions[0];
+    if (firstOpt && !newTask.courseCode) {
+      setCourseSelection(firstOpt.key);
+      setNewTask((prev) => ({
+        ...prev,
+        courseCode: firstOpt.code,
+        courseName: firstOpt.name,
+      }));
+    } else if (newTask.courseCode) {
+      const matched = findTimetableExamOption(subjectOptions, newTask.courseCode);
+      setCourseSelection(matched ? matched.key : 'CUSTOM');
+    } else {
+      setCourseSelection('CUSTOM');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAddOpen]);
 
   useEffect(() => {
     loadTasks();
@@ -93,7 +145,8 @@ export function DeadlineTrackerWidget() {
     setIsAddOpen(false);
     setNewTask({
       title: '',
-      courseCode: 'CSD 201',
+      courseCode: subjectOptions[0]?.code || '',
+      courseName: subjectOptions[0]?.name || '',
       type: 'Assignment',
       dueDate: new Date().toISOString().split('T')[0],
       dueTime: '23:59',
@@ -101,6 +154,7 @@ export function DeadlineTrackerWidget() {
       status: 'Pending',
       submissionLink: 'https://vle.unikl.edu.my/',
     });
+    setCourseSelection(subjectOptions[0]?.key || 'CUSTOM');
   };
 
   // Filter tasks to show top 4 most pressing
@@ -223,72 +277,126 @@ export function DeadlineTrackerWidget() {
         </Link>
       </div>
 
-      {/* Quick Add Task Modal */}
-      {isAddOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-fadeIn">
-          <div className="bg-card border border-border rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-border">
-              <h3 className="text-base font-bold text-fg flex items-center gap-2">
-                <Sparkles size={16} className="text-accent" />
-                <span>Add Assignment or Quiz</span>
-              </h3>
-              <button
-                onClick={() => setIsAddOpen(false)}
-                className="p-1 rounded-xl text-muted hover:text-fg hover:bg-bg transition-colors"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleAddTask} className="space-y-3">
-              <div>
-                <label className="block text-xs font-bold uppercase text-muted mb-1">
-                  Task Title <span className="text-rose-400">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Lab Report 2 or Chapter 5 Quiz"
-                  value={newTask.title}
-                  onChange={(e) => setNewTask({ ...newTask, title: e.target.value })}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-bg border border-border focus:border-accent text-fg text-sm font-semibold outline-none"
-                />
+      {/* Quick Add Task Modal (portaled bottom sheet on mobile) */}
+      {mounted &&
+        isAddOpen &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[60] bg-black/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-fadeIn"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setIsAddOpen(false);
+            }}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              className="bg-card border border-b-0 sm:border-b border-border rounded-t-3xl sm:rounded-3xl sm:max-w-md w-full max-h-[92dvh] sm:max-h-[88dvh] flex flex-col shadow-2xl overflow-hidden"
+            >
+              {/* Mobile drag handle */}
+              <div className="sm:hidden flex justify-center pt-2.5 pb-0.5 shrink-0">
+                <div className="w-10 h-1 rounded-full bg-border" />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold uppercase text-muted mb-1">
-                    Course Code <span className="text-rose-400">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. IKB 10304"
-                    value={newTask.courseCode}
-                    onChange={(e) => setNewTask({ ...newTask, courseCode: e.target.value })}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-bg border border-border focus:border-accent text-fg text-sm font-mono font-bold outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold uppercase text-muted mb-1">
-                    Category Type
-                  </label>
-                  <select
-                    value={newTask.type}
-                    onChange={(e) =>
-                      setNewTask({ ...newTask, type: e.target.value as TaskType })
-                    }
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-bg border border-border focus:border-accent text-fg text-sm font-semibold outline-none"
-                  >
-                    <option value="Assignment">Assignment</option>
-                    <option value="Quiz">Quiz</option>
-                    <option value="Project">Project</option>
-                    <option value="Lab Report">Lab Report</option>
-                    <option value="Midterm Test">Midterm Test</option>
-                  </select>
-                </div>
+              <div className="shrink-0 flex items-center justify-between px-5 py-3.5 sm:px-6 sm:py-4 border-b border-border bg-bg/40">
+                <h3 className="text-base font-bold text-fg flex items-center gap-2">
+                  <Sparkles size={16} className="text-accent" />
+                  <span>Add Assignment or Quiz</span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setIsAddOpen(false)}
+                  aria-label="Close modal"
+                  className="p-2 rounded-xl text-muted hover:text-fg hover:bg-bg transition-colors cursor-pointer"
+                >
+                  <X size={18} />
+                </button>
               </div>
+
+              <form onSubmit={handleAddTask} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+                <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 space-y-3">
+                  <div>
+                    <label className="block text-xs font-bold uppercase text-muted mb-1">
+                      Task Title <span className="text-rose-400">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. Lab Report 2 or Chapter 5 Quiz"
+                      value={newTask.title}
+                      onChange={(e) => setNewTask({ ...newTask, title: e.target.value })}
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-bg border border-border focus:border-accent text-fg text-sm font-semibold outline-none"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label
+                        htmlFor="quick-task-course-select"
+                        className="block text-xs font-bold uppercase text-muted mb-1"
+                      >
+                        Subject / Course Code <span className="text-rose-400">*</span>
+                      </label>
+                      {subjectOptions.length > 0 ? (
+                        <select
+                          id="quick-task-course-select"
+                          value={courseSelection}
+                          onChange={(e) => {
+                            const key = e.target.value;
+                            setCourseSelection(key);
+                            if (key === 'CUSTOM') return;
+                            const found = findTimetableExamOption(subjectOptions, key);
+                            if (found) {
+                              setNewTask({
+                                ...newTask,
+                                courseCode: found.code,
+                                courseName: found.name,
+                              });
+                            }
+                          }}
+                          className="w-full px-3 py-2.5 rounded-xl bg-bg border border-border focus:border-accent text-fg text-xs font-semibold outline-none cursor-pointer"
+                        >
+                          {subjectOptions.map((opt) => (
+                            <option key={opt.key} value={opt.key}>
+                              {opt.code} — {opt.name}
+                            </option>
+                          ))}
+                          <option value="CUSTOM">Custom / Other subject...</option>
+                        </select>
+                      ) : null}
+
+                      {(subjectOptions.length === 0 || courseSelection === 'CUSTOM') && (
+                        <input
+                          type="text"
+                          required
+                          placeholder="e.g. IKB 10304"
+                          value={newTask.courseCode}
+                          onChange={(e) => setNewTask({ ...newTask, courseCode: e.target.value })}
+                          className={`w-full px-3.5 py-2.5 rounded-xl bg-bg border border-border focus:border-accent text-fg text-sm font-mono font-bold outline-none ${
+                            subjectOptions.length > 0 ? 'mt-2' : ''
+                          }`}
+                        />
+                      )}
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold uppercase text-muted mb-1">
+                        Category Type
+                      </label>
+                      <select
+                        value={newTask.type}
+                        onChange={(e) =>
+                          setNewTask({ ...newTask, type: e.target.value as TaskType })
+                        }
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-bg border border-border focus:border-accent text-fg text-sm font-semibold outline-none cursor-pointer"
+                      >
+                        <option value="Assignment">Assignment</option>
+                        <option value="Quiz">Quiz</option>
+                        <option value="Project">Project</option>
+                        <option value="Lab Report">Lab Report</option>
+                        <option value="Midterm Test">Midterm Test</option>
+                      </select>
+                    </div>
+                  </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -333,25 +441,28 @@ export function DeadlineTrackerWidget() {
                 />
               </div>
 
-              <div className="pt-3 flex justify-end gap-2 border-t border-border">
-                <button
-                  type="button"
-                  onClick={() => setIsAddOpen(false)}
-                  className="px-4 py-2 rounded-xl text-xs font-bold text-muted hover:text-fg bg-bg border border-border"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 rounded-xl text-xs font-bold bg-accent text-accent-fg hover:opacity-90 shadow-glow"
-                >
-                  Save Task
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+                </div>
+
+                <div className="shrink-0 px-5 py-3.5 pb-[calc(0.875rem+env(safe-area-inset-bottom,0px))] sm:pb-4 flex justify-end gap-2 border-t border-border bg-card">
+                  <button
+                    type="button"
+                    onClick={() => setIsAddOpen(false)}
+                    className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold text-muted hover:text-fg bg-bg border border-border whitespace-nowrap cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="min-h-[44px] px-5 py-2 rounded-xl text-xs font-bold bg-accent text-accent-fg hover:opacity-90 shadow-glow whitespace-nowrap cursor-pointer"
+                  >
+                    Save Task
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

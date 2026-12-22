@@ -86,6 +86,21 @@ export interface FeedbackInput {
   appBuild?: string;
 }
 
+export interface AdminFeedbackItem {
+  id: string;
+  userId: string;
+  studentName: string | null;
+  studentId: string | null;
+  rating: number;
+  category: FeedbackCategory;
+  message: string;
+  page?: string | null;
+  appBuild?: string | null;
+  reviewed: boolean;
+  reviewedAt?: string | null;
+  createdAt: string;
+}
+
 export interface AcademicAdvisor {
   name: string;
   email: string;
@@ -133,6 +148,7 @@ export interface Profile {
   semesterStartDate?: string; // YYYY-MM-DD
   portalAttendanceMeta?: PortalAttendanceSyncMeta | null;
   onboardingCompleted?: boolean;
+  isAdmin?: boolean;
   preferredAi?: PreferredAiProvider;
   advisor?: AcademicAdvisor;
   updatedAt?: string;
