@@ -15,6 +15,7 @@ import {
   ExternalLink,
   GraduationCap,
   ImageIcon,
+  Maximize2,
   Megaphone,
   Newspaper,
   Pin,
@@ -116,6 +117,7 @@ function NewsReaderModal({
   const [mounted, setMounted] = useState(false);
   const [photoIndex, setPhotoIndex] = useState(0);
   const [failedPhotos, setFailedPhotos] = useState<Record<number, boolean>>({});
+  const [lightboxOpen, setLightboxOpen] = useState(false);
   const [calendarAdded, setCalendarAdded] = useState(false);
   const [calendarBusy, setCalendarBusy] = useState(false);
   const [calendarNotice, setCalendarNotice] = useState<string | null>(null);
@@ -130,6 +132,7 @@ function NewsReaderModal({
     setMounted(true);
     setPhotoIndex(0);
     setFailedPhotos({});
+    setLightboxOpen(false);
     setCalendarNotice(null);
 
     const expectedEventId = `news-evt-${story.id}`;
@@ -142,7 +145,13 @@ function NewsReaderModal({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        if (lightboxOpen) {
+          setLightboxOpen(false);
+        } else {
+          onClose();
+        }
+      }
       if (e.key === 'ArrowLeft' && photos.length > 1) {
         setPhotoIndex((p) => (p - 1 + photos.length) % photos.length);
       }
@@ -152,7 +161,7 @@ function NewsReaderModal({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose, photos.length]);
+  }, [lightboxOpen, onClose, photos.length]);
 
   const handleAddToCalendar = async () => {
     const event = buildNewsProgrammeCalendarEvent(story);
@@ -221,7 +230,7 @@ function NewsReaderModal({
           {photos.length > 0 ? (
             <div className="bg-bg border-b border-border">
               <div
-                className="relative w-full aspect-[16/10] sm:aspect-video overflow-hidden"
+                className="relative w-full min-h-[220px] bg-black/25 dark:bg-black/45 flex items-center justify-center overflow-hidden"
                 onTouchStart={(e) => {
                   touchStartX.current = e.touches[0]?.clientX ?? null;
                 }}
@@ -239,7 +248,7 @@ function NewsReaderModal({
               >
                 {failedPhotos[safePhotoIndex] ? (
                   <div
-                    className={`w-full h-full bg-gradient-to-br ${meta.gradient} flex flex-col items-center justify-center gap-2 p-6`}
+                    className={`w-full py-12 bg-gradient-to-br ${meta.gradient} flex flex-col items-center justify-center gap-2 p-6`}
                   >
                     <ImageIcon size={32} className="text-muted" />
                     <span className="text-xs font-semibold text-muted">
@@ -247,15 +256,27 @@ function NewsReaderModal({
                     </span>
                   </div>
                 ) : (
-                  /* eslint-disable-next-line @next/next/no-img-element */
-                  <img
-                    src={photos[safePhotoIndex]}
-                    alt={`${story.title} — photo ${safePhotoIndex + 1}`}
-                    onError={() =>
-                      setFailedPhotos((prev) => ({ ...prev, [safePhotoIndex]: true }))
-                    }
-                    className="w-full h-full object-cover"
-                  />
+                  <>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={photos[safePhotoIndex]}
+                      alt={`${story.title} — photo ${safePhotoIndex + 1}`}
+                      onClick={() => setLightboxOpen(true)}
+                      onError={() =>
+                        setFailedPhotos((prev) => ({ ...prev, [safePhotoIndex]: true }))
+                      }
+                      className="w-full max-h-[62dvh] object-contain mx-auto cursor-zoom-in"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setLightboxOpen(true)}
+                      aria-label="View full photo"
+                      className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/65 hover:bg-black/80 text-white text-[11px] font-bold backdrop-blur-xs transition-colors cursor-pointer"
+                    >
+                      <Maximize2 size={12} />
+                      <span>Full View</span>
+                    </button>
+                  </>
                 )}
 
                 {photos.length > 1 && (
@@ -410,6 +431,57 @@ function NewsReaderModal({
           </button>
         </div>
       </div>
+
+      {lightboxOpen && photos[safePhotoIndex] && !failedPhotos[safePhotoIndex] && (
+        <div
+          className="fixed inset-0 z-[80] bg-black/92 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Full-screen photo viewer"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setLightboxOpen(false);
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxOpen(false)}
+            aria-label="Close full-screen photo"
+            className="absolute top-3 right-3 sm:top-5 sm:right-5 min-h-[44px] min-w-[44px] rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer"
+          >
+            <X size={22} />
+          </button>
+
+          {photos.length > 1 && (
+            <>
+              <button
+                type="button"
+                onClick={() =>
+                  setPhotoIndex((p) => (p - 1 + photos.length) % photos.length)
+                }
+                aria-label="Previous photo"
+                className="absolute left-2 sm:left-5 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer"
+              >
+                <ChevronLeft size={22} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setPhotoIndex((p) => (p + 1) % photos.length)}
+                aria-label="Next photo"
+                className="absolute right-2 sm:right-5 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer"
+              >
+                <ChevronRight size={22} />
+              </button>
+            </>
+          )}
+
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={photos[safePhotoIndex]}
+            alt={`${story.title} — full photo ${safePhotoIndex + 1}`}
+            className="max-w-full max-h-[90dvh] object-contain rounded-xl shadow-2xl"
+          />
+        </div>
+      )}
     </div>,
     document.body
   );
@@ -694,7 +766,7 @@ function UniKLNewsPageContent() {
                 <button
                   type="button"
                   onClick={() => handleOpenStory(item)}
-                  className="relative aspect-[16/10] w-full bg-bg overflow-hidden text-left cursor-pointer focus:outline-none"
+                  className="relative h-64 sm:h-60 w-full bg-black/20 dark:bg-black/40 flex items-center justify-center overflow-hidden text-left cursor-pointer focus:outline-none"
                   aria-label={`Open ${item.title}`}
                 >
                   {showCover ? (
@@ -705,7 +777,7 @@ function UniKLNewsPageContent() {
                       onError={() =>
                         setFailedCovers((prev) => ({ ...prev, [item.id]: true }))
                       }
-                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                      className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-[1.02]"
                     />
                   ) : (
                     <div

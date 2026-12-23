@@ -285,11 +285,11 @@ export function UniKLNewsPopup() {
           onTouchEnd={handleTouchEnd}
         >
           {/* Media Stage */}
-          <div className="relative w-full aspect-[16/10] sm:aspect-video bg-bg overflow-hidden">
+          <div className="relative w-full min-h-[220px] max-h-[55dvh] bg-black/25 dark:bg-black/45 overflow-hidden flex items-center justify-center">
             <button
               type="button"
               onClick={() => handleReadStory(current)}
-              className="w-full h-full block text-left cursor-pointer focus:outline-none"
+              className="w-full h-full flex items-center justify-center text-left cursor-pointer focus:outline-none"
               aria-label={`Read full story: ${current.title}`}
             >
               {showCover ? (
@@ -300,11 +300,11 @@ export function UniKLNewsPopup() {
                   onError={() =>
                     setFailedImages((prev) => ({ ...prev, [current.id]: true }))
                   }
-                  className="w-full h-full object-cover"
+                  className="w-full max-h-[55dvh] object-contain mx-auto"
                 />
               ) : (
                 <div
-                  className={`w-full h-full bg-gradient-to-br ${style.gradient} flex flex-col items-center justify-center gap-2 p-6 text-center`}
+                  className={`w-full min-h-[220px] bg-gradient-to-br ${style.gradient} flex flex-col items-center justify-center gap-2 p-6 text-center`}
                 >
                   <div className="w-16 h-16 rounded-2xl bg-card/80 border border-border flex items-center justify-center shadow-sm">
                     {style.icon}
@@ -314,7 +314,9 @@ export function UniKLNewsPopup() {
                   </span>
                 </div>
               )}
-              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/55 to-transparent" />
+              {!showCover && (
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/55 to-transparent" />
+              )}
             </button>
 
             {/* Counter & photo badge */}
