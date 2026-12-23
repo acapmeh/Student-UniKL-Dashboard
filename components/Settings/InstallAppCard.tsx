@@ -330,6 +330,28 @@ export function InstallAppCard() {
             <span>Notification sound (custom chime)</span>
           </label>
         </div>
+
+        <div className="p-3 rounded-xl bg-card border border-border space-y-1.5 text-[11px] leading-relaxed">
+          <p className="font-bold text-fg">
+            Not popping up at the top on Android / Samsung?
+          </p>
+          <ol className="list-decimal list-inside space-y-1 text-muted">
+            <li>
+              <strong className="text-fg">Allow Pop-up &amp; Sound:</strong> Long-press{' '}
+              <strong className="text-fg">UniKL Hub</strong> (or Chrome &rarr; Notifications &rarr;{' '}
+              <code className="text-accent">unikl-hub.vercel.app</code>) &rarr; set to{' '}
+              <strong className="text-fg">Alert</strong> (not Silent) and turn on{' '}
+              <strong className="text-fg">Show as pop-up</strong> +{' '}
+              <strong className="text-fg">Sound</strong>. When closed, Android plays your phone&apos;s notification sound for this channel; the custom UniKL chime plays when the app is open.
+            </li>
+            <li>
+              <strong className="text-fg">Prevent Samsung Sleeping Apps:</strong> Phone Settings &rarr;{' '}
+              <strong className="text-fg">Battery &rarr; Background usage limits &rarr; Never auto sleeping apps</strong>{' '}
+              &rarr; add <strong className="text-fg">Chrome</strong> /{' '}
+              <strong className="text-fg">UniKL Hub</strong> so alerts arrive immediately while locked.
+            </li>
+          </ol>
+        </div>
       </div>
 
       {/* Offline Edit Sync Status */}

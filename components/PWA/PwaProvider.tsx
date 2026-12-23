@@ -811,6 +811,12 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
 
       const res = await triggerDelayedTestPush(delaySeconds);
       if (res.ok) {
+        if (res.scheduled) {
+          return {
+            ok: true,
+            message: `Scheduled! Lock your phone now — high-priority push will fire in ${delaySeconds}s to ${res.subscriptionCount} device${res.subscriptionCount === 1 ? '' : 's'}.`,
+          };
+        }
         return {
           ok: true,
           message: `Push sent to ${res.sent} device${res.sent === 1 ? '' : 's'}! Check your top notification bar.`,

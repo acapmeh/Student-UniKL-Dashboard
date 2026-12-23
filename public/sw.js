@@ -9,6 +9,8 @@ const CORE_ROUTES = [
   '/attendance/',
   '/tasks/',
   '/calendar/',
+  '/finance/',
+  '/news/',
   '/pomodoro/',
   '/results/',
   '/achievements/',
@@ -21,6 +23,8 @@ const SECONDARY_ASSETS = [
   '/attendance/index.txt',
   '/tasks/index.txt',
   '/calendar/index.txt',
+  '/finance/index.txt',
+  '/news/index.txt',
   '/pomodoro/index.txt',
   '/results/index.txt',
   '/achievements/index.txt',
@@ -347,8 +351,9 @@ self.addEventListener('push', (event) => {
         (client) => client.visibilityState === 'visible'
       );
       const isPomodoroRinging = tag === 'pomodoro-ringing';
+      const isTestPush = tag.startsWith('unikl-test-');
       const muteOsForForegroundChime =
-        visibleClients.length > 0 && !isPomodoroRinging;
+        visibleClients.length > 0 && !isPomodoroRinging && !isTestPush;
 
       if (muteOsForForegroundChime) {
         for (const client of visibleClients) {

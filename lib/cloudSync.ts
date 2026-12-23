@@ -1636,7 +1636,14 @@ export async function syncPomodoroScheduleToCloud(
 
 export async function triggerDelayedTestPush(
   delaySeconds = 5
-): Promise<{ ok: boolean; sent: number; failed: number; subscriptionCount: number; error: string | null }> {
+): Promise<{
+  ok: boolean;
+  scheduled?: boolean;
+  sent: number;
+  failed: number;
+  subscriptionCount: number;
+  error: string | null;
+}> {
   if (!isOnlineBrowser()) {
     return {
       ok: false,
@@ -1661,6 +1668,7 @@ export async function triggerDelayedTestPush(
 
     const res = await fetch(`${PUSH_DISPATCH_URL}?action=test-push`, {
       method: 'POST',
+      keepalive: true,
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${accessToken}`,
@@ -1669,6 +1677,7 @@ export async function triggerDelayedTestPush(
     });
     const payload = (await res.json()) as {
       ok?: boolean;
+      scheduled?: boolean;
       sent?: number;
       failed?: number;
       subscriptionCount?: number;
@@ -1676,6 +1685,7 @@ export async function triggerDelayedTestPush(
     };
     return {
       ok: Boolean(res.ok && payload.ok),
+      scheduled: Boolean(payload.scheduled),
       sent: payload.sent ?? 0,
       failed: payload.failed ?? 0,
       subscriptionCount: payload.subscriptionCount ?? 0,

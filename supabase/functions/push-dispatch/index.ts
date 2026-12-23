@@ -2,6 +2,10 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import webpush from "npm:web-push@3.6.7";
 
+declare const EdgeRuntime:
+  | { waitUntil?: (promise: Promise<unknown>) => void }
+  | undefined;
+
 const MYT_OFFSET_MS = 8 * 60 * 60 * 1000;
 const VAPID_SUBJECT = "https://unikl-hub.vercel.app";
 
@@ -74,6 +78,7 @@ interface PushMessage {
   body: string;
   route: string;
   tag: string;
+  silent?: boolean;
   requireInteraction?: boolean;
   renotify?: boolean;
   vibrate?: number[];
@@ -334,7 +339,7 @@ async function deliverToSubscriptions(
     body: msg.body,
     route: msg.route,
     tag: msg.tag,
-    silent: false,
+    silent: Boolean(msg.silent),
     renotify: msg.renotify !== false,
     requireInteraction: Boolean(msg.requireInteraction),
     vibrate: msg.vibrate || [200, 100, 200],
@@ -349,7 +354,7 @@ async function deliverToSubscriptions(
             keys: { p256dh: sub.p256dh, auth: sub.auth },
           },
           payloadStr,
-          { TTL: 300, urgency: msg.requireInteraction ? "high" : "normal" }
+          { TTL: 3600, urgency: "high" }
         );
         sent += 1;
       } catch (err) {
@@ -361,6 +366,14 @@ async function deliverToSubscriptions(
         if (statusCode === 404 || statusCode === 410) {
           await admin.from("push_subscriptions").delete().eq("id", sub.id);
           pruned += 1;
+        } else {
+          let host = "unknown";
+          try {
+            host = new URL(sub.endpoint).host;
+          } catch {
+            // ignore URL parse error
+          }
+          console.error("webpush failed", { statusCode, host });
         }
       }
     })
@@ -427,10 +440,6 @@ Deno.serve(async (req: Request) => {
       // Optional JSON body
     }
 
-    if (delaySeconds > 0) {
-      await new Promise((resolve) => setTimeout(resolve, delaySeconds * 1000));
-    }
-
     const { data: subs } = await admin
       .from("push_subscriptions")
       .select("id,user_id,endpoint,p256dh,auth,notifications_enabled,class_reminders,task_reminders,event_reminders")
@@ -447,17 +456,49 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    const res = await deliverToSubscriptions(admin, activeSubs, {
+    const testMessage: Omit<PushMessage, "dedupeKey"> = {
       title: "UniKL Hub Background Push",
       body: "Success! Lock-screen and closed-app phone notifications are active.",
       route: "/settings/",
       tag: `unikl-test-${Date.now()}`,
+      silent: false,
       requireInteraction: false,
       renotify: true,
-    });
+      vibrate: [200, 100, 200],
+    };
+
+    if (
+      delaySeconds > 0 &&
+      typeof EdgeRuntime !== "undefined" &&
+      typeof EdgeRuntime.waitUntil === "function"
+    ) {
+      EdgeRuntime.waitUntil(
+        (async () => {
+          await new Promise((resolve) => setTimeout(resolve, delaySeconds * 1000));
+          await deliverToSubscriptions(admin, activeSubs, testMessage);
+        })()
+      );
+
+      return jsonResponse({
+        ok: true,
+        scheduled: true,
+        delaySeconds,
+        sent: activeSubs.length,
+        failed: 0,
+        pruned: 0,
+        subscriptionCount: activeSubs.length,
+      });
+    }
+
+    if (delaySeconds > 0) {
+      await new Promise((resolve) => setTimeout(resolve, delaySeconds * 1000));
+    }
+
+    const res = await deliverToSubscriptions(admin, activeSubs, testMessage);
 
     return jsonResponse({
       ok: res.sent > 0,
+      scheduled: false,
       sent: res.sent,
       failed: res.failed,
       pruned: res.pruned,
