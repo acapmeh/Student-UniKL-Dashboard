@@ -24,6 +24,11 @@ import {
   hasUnseenPopupNews,
 } from '@/lib/newsHelper';
 import { storage, STORAGE_KEYS } from '@/lib/storage';
+import {
+  APP_GUIDE_VERSION,
+  shouldAutoShowOnboarding,
+  shouldAutoShowWhatsNew,
+} from '@/lib/onboardingHelper';
 import type { NewsCategory, UniKLNewsItem } from '@/lib/types';
 
 function getLocalTodayIso(): string {
@@ -108,11 +113,15 @@ export function UniKLNewsPopup() {
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+  const [tourClosedTick, setTourClosedTick] = useState(0);
   const touchStartX = useRef<number | null>(null);
   const checkedRef = useRef(false);
 
   useEffect(() => {
     setMounted(true);
+    const handleTourClosed = () => setTourClosedTick((t) => t + 1);
+    window.addEventListener('unikl_onboarding_tour_closed', handleTourClosed);
+    return () => window.removeEventListener('unikl_onboarding_tour_closed', handleTourClosed);
   }, []);
 
   useEffect(() => {
@@ -120,7 +129,11 @@ export function UniKLNewsPopup() {
     if (pathname?.startsWith('/news')) return;
     if (checkedRef.current) return;
 
-    const onboardingActive = !profile.onboardingCompleted && !isOnboardingDismissed();
+    const localDismissed = isOnboardingDismissed();
+    const seenGuideVersion = storage.get<number>(STORAGE_KEYS.APP_GUIDE_SEEN_VERSION, 0);
+    const onboardingActive =
+      shouldAutoShowOnboarding(profile, localDismissed) ||
+      shouldAutoShowWhatsNew(profile, seenGuideVersion, APP_GUIDE_VERSION);
     if (onboardingActive) return;
 
     let cancelled = false;
@@ -146,7 +159,15 @@ export function UniKLNewsPopup() {
     return () => {
       cancelled = true;
     };
-  }, [mounted, user, profile.onboardingCompleted, isPasswordRecovery, needsMfaVerification, pathname]);
+  }, [
+    mounted,
+    user,
+    profile,
+    isPasswordRecovery,
+    needsMfaVerification,
+    pathname,
+    tourClosedTick,
+  ]);
 
   const markBatchSeen = useCallback(() => {
     if (batchSig) {

@@ -39,6 +39,7 @@ export const STORAGE_KEYS = {
   UNIKL_NEWS: `${PREFIX}unikl_news`,
   NEWS_POPUP_SEEN_SIG: `${PREFIX}news_popup_seen_sig`,
   NEWS_READ_IDS: `${PREFIX}news_read_ids`,
+  APP_GUIDE_SEEN_VERSION: 'unikl_app_guide_seen_version',
   ONBOARDING_DISMISSED: 'unikl_onboarding_dismissed',
 };
 

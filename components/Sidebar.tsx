@@ -36,6 +36,7 @@ import {
 import { FinanceItem, Profile, TaskItem, UniKLNewsItem } from '@/lib/types';
 import { countUnreadNews } from '@/lib/newsHelper';
 import { computeFinanceSummary } from '@/lib/financeHelper';
+import { APP_GUIDE_VERSION } from '@/lib/onboardingHelper';
 import { useTheme } from './ThemeProvider';
 import { usePwa } from './PWA/PwaProvider';
 import { NextClassTopBar } from './Dashboard/NextClassTopBar';
@@ -47,6 +48,7 @@ export function Sidebar() {
   const [pendingTasksCount, setPendingTasksCount] = useState(0);
   const [unreadNewsCount, setUnreadNewsCount] = useState(0);
   const [financeHasDue, setFinanceHasDue] = useState(false);
+  const [appGuideHasNew, setAppGuideHasNew] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const { currentTheme, themePreset, setTheme } = useTheme();
@@ -73,6 +75,10 @@ export function Sidebar() {
         DEFAULT_FINANCE_ITEMS
       );
       setFinanceHasDue(computeFinanceSummary(financeItems, todayIso).selfFundedDue > 0);
+      const seenGuideVersion = storage.get<number>(STORAGE_KEYS.APP_GUIDE_SEEN_VERSION, 0);
+      setAppGuideHasNew(
+        typeof seenGuideVersion !== 'number' || seenGuideVersion < APP_GUIDE_VERSION
+      );
     };
     loadData();
 
@@ -365,11 +371,17 @@ export function Sidebar() {
             className="w-full py-2.5 px-3 rounded-2xl bg-card hover:bg-card-hover text-muted hover:text-fg border border-border text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
           >
             <Compass size={15} className="text-accent" />
-            App Guide
+            <span>App Guide</span>
+            {appGuideHasNew && (
+              <span className="text-[10px] font-black uppercase tracking-wide px-1.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-500 leading-none">
+                New
+              </span>
+            )}
           </button>
 
           <button
             type="button"
+            data-tour="sidebar-feedback"
             onClick={() => {
               setMobileOpen(false);
               setFeedbackOpen(true);

@@ -12,6 +12,9 @@ import {
   GraduationCap,
   SlidersHorizontal,
   LayoutGrid,
+  MessageSquareHeart,
+  Newspaper,
+  Wallet,
   X,
   ArrowLeft,
   ArrowRight,
@@ -24,11 +27,14 @@ import {
 import { useAuth } from '@/components/Auth/AuthProvider';
 import { storage, STORAGE_KEYS } from '@/lib/storage';
 import {
+  APP_GUIDE_VERSION,
   computeSpotlightLayout,
   getOnboardingStepsForViewport,
+  getWhatsNewStepsForViewport,
   OnboardingStep,
   RectBox,
   shouldAutoShowOnboarding,
+  shouldAutoShowWhatsNew,
   SpotlightPlacement,
 } from '@/lib/onboardingHelper';
 
@@ -38,20 +44,26 @@ const STEP_ICONS: Record<string, React.ReactNode> = {
   'sidebar-attendance': <QrCode size={18} />,
   'sidebar-tasks': <CheckSquare size={18} />,
   'sidebar-calendar': <CalendarCheck2 size={18} />,
+  'sidebar-news': <Newspaper size={18} />,
+  'sidebar-finance': <Wallet size={18} />,
   'sidebar-results': <GraduationCap size={18} />,
   'sidebar-achievements': <Award size={18} />,
   'sidebar-pomodoro': <Timer size={18} />,
   'sidebar-settings': <SlidersHorizontal size={18} />,
+  'sidebar-feedback': <MessageSquareHeart size={18} />,
   'mobile-home': <Sparkles size={18} />,
   'mobile-timetable': <CalendarClock size={18} />,
   'mobile-scan': <QrCode size={18} />,
   'mobile-tasks': <CheckSquare size={18} />,
   'mobile-more': <LayoutGrid size={18} />,
   'drawer-calendar': <CalendarCheck2 size={18} />,
+  'drawer-news': <Newspaper size={18} />,
+  'drawer-finance': <Wallet size={18} />,
   'drawer-results': <GraduationCap size={18} />,
   'drawer-achievements': <Award size={18} />,
   'drawer-pomodoro': <Timer size={18} />,
   'drawer-settings': <SlidersHorizontal size={18} />,
+  'drawer-feedback': <MessageSquareHeart size={18} />,
   'ai-study-helper': <Sparkles size={18} />,
 };
 
@@ -75,6 +87,8 @@ export function WelcomeTourModal() {
   const { user, profile, isPasswordRecovery, needsMfaVerification, completeOnboarding } =
     useAuth();
   const [open, setOpen] = useState(false);
+  const [tourMode, setTourMode] = useState<'full' | 'whats-new'>('full');
+  const [whatsNewSeenVersion, setWhatsNewSeenVersion] = useState(0);
   const [stepIndex, setStepIndex] = useState(0);
   const [isMobile, setIsMobile] = useState(false);
   const [targetRect, setTargetRect] = useState<RectBox | null>(null);
@@ -82,33 +96,53 @@ export function WelcomeTourModal() {
   const [cardSize, setCardSize] = useState({ width: 336, height: 245 });
   const cardRef = useRef<HTMLDivElement | null>(null);
 
-  const steps = getOnboardingStepsForViewport(isMobile);
+  const steps =
+    tourMode === 'whats-new'
+      ? getWhatsNewStepsForViewport(isMobile, whatsNewSeenVersion)
+      : getOnboardingStepsForViewport(isMobile);
   const safeIndex = Math.min(stepIndex, Math.max(0, steps.length - 1));
   const currentStep = steps[safeIndex] || steps[0];
 
   const syncViewportMode = useCallback(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined') return false;
     const width = window.innerWidth;
     const height = window.innerHeight;
+    const mobile = width < 1024;
     setViewport({ width, height });
-    setIsMobile(width < 1024);
+    setIsMobile(mobile);
+    return mobile;
   }, []);
 
-  // Auto-open once for newly registered accounts
+  // Auto-open full tour for newly registered accounts, OR one-time What's New spotlight for existing students
   useEffect(() => {
-    if (!user || isPasswordRecovery || needsMfaVerification) return;
+    if (!user || isPasswordRecovery || needsMfaVerification || open) return;
     const localDismissed = storage.get<boolean>(STORAGE_KEYS.ONBOARDING_DISMISSED, false);
     if (shouldAutoShowOnboarding(profile, localDismissed)) {
       syncViewportMode();
+      setTourMode('full');
       setStepIndex(0);
       setOpen(true);
+      return;
     }
-  }, [user, profile, isPasswordRecovery, needsMfaVerification, syncViewportMode]);
 
-  // Manual replay listener ("App Guide" in sidebar or Settings)
+    const seenVersion = storage.get<number>(STORAGE_KEYS.APP_GUIDE_SEEN_VERSION, 0);
+    if (shouldAutoShowWhatsNew(profile, seenVersion, APP_GUIDE_VERSION)) {
+      const mobile = syncViewportMode();
+      const pending = getWhatsNewStepsForViewport(mobile, seenVersion);
+      if (pending.length > 0) {
+        setWhatsNewSeenVersion(seenVersion);
+        setTourMode('whats-new');
+        setStepIndex(0);
+        setOpen(true);
+      }
+    }
+  }, [user, profile, isPasswordRecovery, needsMfaVerification, open, syncViewportMode]);
+
+  // Manual replay listener ("App Guide" in sidebar or Settings) always launches full tour
   useEffect(() => {
     const handleOpenReplay = () => {
       syncViewportMode();
+      setTourMode('full');
       setStepIndex(0);
       setOpen(true);
     };
@@ -119,11 +153,15 @@ export function WelcomeTourModal() {
   const finishTour = useCallback(() => {
     setOpen(false);
     setTargetRect(null);
+    storage.set(STORAGE_KEYS.APP_GUIDE_SEEN_VERSION, APP_GUIDE_VERSION);
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new Event('unikl_close_mobile_drawer'));
+      window.dispatchEvent(new Event('unikl_onboarding_tour_closed'));
     }
-    void completeOnboarding();
-  }, [completeOnboarding]);
+    if (tourMode === 'full') {
+      void completeOnboarding();
+    }
+  }, [completeOnboarding, tourMode]);
 
   // Coordinate mobile drawer + measure live target DOMRect
   const measureCurrentTarget = useCallback(() => {
@@ -348,8 +386,13 @@ export function WelcomeTourModal() {
                 {STEP_ICONS[currentStep.id] || <Compass size={18} />}
               </div>
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-accent">
+                <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-accent">
                   <span>{currentStep.badge}</span>
+                  {tourMode === 'whats-new' && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-500">
+                      What&apos;s New
+                    </span>
+                  )}
                 </div>
                 <h2
                   id="onboarding-tour-title"
@@ -371,9 +414,16 @@ export function WelcomeTourModal() {
           </div>
 
           {/* Highlighted Button Pill with Directional Arrow Cue */}
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-accent/15 border border-accent/35 text-[11px] font-extrabold text-accent">
-            {layout ? renderPointerBadgeIcon(layout.placement) : <MousePointerClick size={13} />}
-            <span>Button: {currentStep.buttonLabel}</span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-accent/15 border border-accent/35 text-[11px] font-extrabold text-accent">
+              {layout ? renderPointerBadgeIcon(layout.placement) : <MousePointerClick size={13} />}
+              <span>Button: {currentStep.buttonLabel}</span>
+            </div>
+            {currentStep.isNew && (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-[10px] font-black uppercase tracking-wider text-emerald-500">
+                New
+              </span>
+            )}
           </div>
 
           {/* Function Description */}

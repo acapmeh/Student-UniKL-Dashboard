@@ -1,5 +1,7 @@
 export type SpotlightPlacement = 'right' | 'top' | 'bottom' | 'left';
 
+export const APP_GUIDE_VERSION = 2;
+
 export interface OnboardingStep {
   id: string;
   badge: string;
@@ -11,6 +13,8 @@ export interface OnboardingStep {
   targetSelector: string;
   preferredPlacement: SpotlightPlacement;
   requiresMobileDrawer?: boolean;
+  featureVersion?: number;
+  isNew?: boolean;
 }
 
 export interface RectBox {
@@ -31,28 +35,29 @@ export interface SpotlightLayout {
 export const DESKTOP_ONBOARDING_STEPS: OnboardingStep[] = [
   {
     id: 'sidebar-dashboard',
-    badge: 'Button 1 of 9 · Home Overview',
+    badge: 'Button 1 of 13 · Home Overview',
     buttonLabel: 'Dashboard',
     title: 'Your Daily Academic Home',
     description:
-      'Tap Dashboard anytime to see Today’s Live Classes, Quick Launch links (UniKL Portal, VLE, Outlook, MS Teams), upcoming task deadlines, and Final Exam countdowns.',
+      'Tap Dashboard anytime to see Today’s Live Classes, your live Study Week badge (e.g. Week 10 / Study Week / Final Exam), Malaysian Public Holiday banners, Quick Launch links, and Final Exam countdowns.',
     highlights: [
-      'Join online lectures directly inside Microsoft Teams without browser errors',
-      'Add Final Exam papers straight from your Timetable subjects',
+      'Shows a compact Self-Funded Due Finance alert whenever unpaid fees exist',
+      'Join online lectures straight inside Microsoft Teams without browser errors',
     ],
     accent: 'amber',
     targetSelector: '[data-tour="sidebar-dashboard"]',
     preferredPlacement: 'right',
+    featureVersion: 2,
   },
   {
     id: 'sidebar-timetable',
-    badge: 'Button 2 of 9 · Class Schedule',
+    badge: 'Button 2 of 13 · Class Schedule',
     buttonLabel: 'My Timetable',
     title: 'Weekly Class Timetable',
     description:
-      'Manage your lectures, tutorials, and computer labs for Monday through Friday with room locations, lecturer names, and color coding.',
+      'Manage your lectures, tutorials, and computer labs for Monday through Friday with your live Study Week badge, room locations, lecturer names, and responsive phone & tablet layouts.',
     highlights: [
-      'Your subjects here automatically power QR Attendance & Final Exam dropdowns',
+      'Your subjects here automatically power QR Attendance, Tasks & Exam dropdowns',
       'Upload or edit classes anytime and sync across all your devices',
     ],
     accent: 'sky',
@@ -61,7 +66,7 @@ export const DESKTOP_ONBOARDING_STEPS: OnboardingStep[] = [
   },
   {
     id: 'sidebar-attendance',
-    badge: 'Button 3 of 9 · Class Check-In',
+    badge: 'Button 3 of 13 · Class Check-In',
     buttonLabel: 'Attendance',
     title: 'QR Self-Attendance & Portal Sync',
     description:
@@ -76,14 +81,14 @@ export const DESKTOP_ONBOARDING_STEPS: OnboardingStep[] = [
   },
   {
     id: 'sidebar-tasks',
-    badge: 'Button 4 of 9 · Coursework',
+    badge: 'Button 4 of 13 · Coursework',
     buttonLabel: 'Tasks & Deadlines',
     title: 'Assignment & Project Tracker',
     description:
-      'Track assignments, lab reports, and quizzes with priority tags, due dates, and completion status so nothing catches you off guard.',
+      'Track assignments, lab reports, and quizzes with a built-in Timetable Subject Dropdown, priority tags, due dates, and completion status.',
     highlights: [
-      'Shows live pending counts right on the menu badge',
-      'Urgent tasks highlight automatically on your Home dashboard',
+      'Pick subjects straight from your Timetable — or use Custom / Other subject',
+      'Shows live pending counts right on the menu badge and Home dashboard',
     ],
     accent: 'emerald',
     targetSelector: '[data-tour="sidebar-tasks"]',
@@ -91,22 +96,57 @@ export const DESKTOP_ONBOARDING_STEPS: OnboardingStep[] = [
   },
   {
     id: 'sidebar-calendar',
-    badge: 'Button 5 of 9 · Phone Sync',
+    badge: 'Button 5 of 13 · Phone Sync',
     buttonLabel: 'Calendar',
-    title: 'Academic Calendar & Phone Link',
+    title: 'Academic Calendar & MY Holidays',
     description:
-      'View all exams, assignments, and campus events by month—and subscribe from Google Calendar or Apple Calendar on your phone.',
+      'View the shared Global UniKL Academic Calendar (Oct 2026 – 2027/28), Malaysian Public Holidays (2026–2028), exams, tasks, and campus events — and sync straight to your phone.',
     highlights: [
-      'Get alerts when deadlines and events are right around the corner',
-      'Copy or rotate your private authenticated .ics feed link anytime',
+      'Toggle KL, Selangor, or National Only public holidays (Christmas, Raya, CNY & more)',
+      'Global Academic Calendar syncs across all accounts & your private .ics feed',
     ],
     accent: 'emerald',
     targetSelector: '[data-tour="sidebar-calendar"]',
     preferredPlacement: 'right',
+    featureVersion: 2,
+  },
+  {
+    id: 'sidebar-news',
+    badge: 'Button 6 of 13 · Campus Updates',
+    buttonLabel: 'UniKL News',
+    title: 'UniKL News & Announcements',
+    description:
+      'Read upcoming programmes, campus updates, and leadership notices with slideable pop-up highlights, unread badges, and full uncropped posters.',
+    highlights: [
+      'Tap any poster or Full View to expand it full screen for scanning QR codes',
+      'Filter by category and add upcoming programmes to your Calendar in one tap',
+    ],
+    accent: 'sky',
+    targetSelector: '[data-tour="sidebar-news"]',
+    preferredPlacement: 'right',
+    featureVersion: 2,
+    isNew: true,
+  },
+  {
+    id: 'sidebar-finance',
+    badge: 'Button 7 of 13 · Tuition & Living',
+    buttonLabel: 'Finance',
+    title: 'Student Finance & MARA Tracker',
+    description:
+      'Track Semester Fees, Hostel / Rented House costs, and Registration Fees using 9 verified UniKL Business School (UBIS) Local & International fee presets.',
+    highlights: [
+      'MARA Loan toggle separates Covered by MARA from your Self-Funded Due',
+      'Switch UniKL Hostel, Rented House, or Family & sync fee due dates to Calendar',
+    ],
+    accent: 'emerald',
+    targetSelector: '[data-tour="sidebar-finance"]',
+    preferredPlacement: 'right',
+    featureVersion: 2,
+    isNew: true,
   },
   {
     id: 'sidebar-results',
-    badge: 'Button 6 of 9 · Transcript & GPA',
+    badge: 'Button 8 of 13 · Transcript & GPA',
     buttonLabel: 'Results & CGPA',
     title: 'GPA & CGPA Calculator',
     description:
@@ -121,7 +161,7 @@ export const DESKTOP_ONBOARDING_STEPS: OnboardingStep[] = [
   },
   {
     id: 'sidebar-achievements',
-    badge: 'Button 7 of 9 · Portfolio',
+    badge: 'Button 9 of 13 · Portfolio',
     buttonLabel: 'Achievements',
     title: 'Student Achievement Milestones',
     description:
@@ -136,7 +176,7 @@ export const DESKTOP_ONBOARDING_STEPS: OnboardingStep[] = [
   },
   {
     id: 'sidebar-pomodoro',
-    badge: 'Button 8 of 9 · Focus Mode',
+    badge: 'Button 10 of 13 · Focus Mode',
     buttonLabel: 'Pomodoro Time',
     title: 'Pomodoro Study Timer & Alarm',
     description:
@@ -151,13 +191,13 @@ export const DESKTOP_ONBOARDING_STEPS: OnboardingStep[] = [
   },
   {
     id: 'sidebar-settings',
-    badge: 'Button 9 of 9 · Account & Look',
+    badge: 'Button 11 of 13 · Account & Look',
     buttonLabel: 'Theme & Settings',
-    title: 'Profile, Notifications & 2FA Security',
+    title: 'Profile, Push Alerts & 2FA Security',
     description:
-      'Edit your academic profile, customize push notification alerts, switch between Dark Navy and Campus Cream, or enable 2FA security.',
+      'Edit your profile, configure high-priority lock-screen background push alerts and custom chime, switch themes, check for updates, or enable 2FA.',
     highlights: [
-      'Set up Two-Factor Authentication (2FA) and sign out all devices anytime',
+      'Includes Android/Samsung tips so closed-app alerts pop up reliably',
       'Replay this arrow guide anytime from the sidebar or Settings',
     ],
     accent: 'sky',
@@ -166,7 +206,7 @@ export const DESKTOP_ONBOARDING_STEPS: OnboardingStep[] = [
   },
   {
     id: 'ai-study-helper',
-    badge: 'Button 10 of 10 · Sidebar AI',
+    badge: 'Button 12 of 13 · Sidebar AI',
     buttonLabel: 'AI Study Helper',
     title: 'Your Personal AI Study Coach',
     description:
@@ -179,35 +219,51 @@ export const DESKTOP_ONBOARDING_STEPS: OnboardingStep[] = [
     targetSelector: '[data-tour="ai-study-helper"]',
     preferredPlacement: 'right',
   },
+  {
+    id: 'sidebar-feedback',
+    badge: 'Button 13 of 13 · Share Ideas',
+    buttonLabel: 'Send Feedback',
+    title: 'Share Suggestions & Feedback',
+    description:
+      'Rate your UniKL Hub experience (1–5 stars) and send suggestions, bug reports, or compliments straight to the developer team.',
+    highlights: [
+      'Every submission is reviewed directly in the owner Admin Console',
+      'Help shape new campus features and improvements for all students',
+    ],
+    accent: 'indigo',
+    targetSelector: '[data-tour="sidebar-feedback"]',
+    preferredPlacement: 'right',
+  },
 ];
 
 export const MOBILE_ONBOARDING_STEPS: OnboardingStep[] = [
   {
     id: 'mobile-home',
-    badge: 'Button 1 of 10 · Bottom Bar',
+    badge: 'Button 1 of 14 · Bottom Bar',
     buttonLabel: 'Home',
     title: 'Home Dashboard Overview',
     description:
-      'Tap Home anytime to jump back to Today’s Classes, Quick Launch links (UniKL Portal, VLE, Outlook, MS Teams), tasks, and Final Exam countdown.',
+      'Tap Home anytime to see Today’s Classes, live Study Week badge, Malaysian Public Holiday banners, Quick Launch links, and any Self-Funded Due Finance alert.',
     highlights: [
       'Join online lectures straight in MS Teams app',
-      'Add Final Exam papers directly from your Timetable subjects',
+      'Shows Week 10 / Study Week / Final Exam live on your schedule',
     ],
     accent: 'amber',
     targetSelector: '[data-tour="mobile-home"]',
     preferredPlacement: 'top',
     requiresMobileDrawer: false,
+    featureVersion: 2,
   },
   {
     id: 'mobile-timetable',
-    badge: 'Button 2 of 10 · Bottom Bar',
+    badge: 'Button 2 of 14 · Bottom Bar',
     buttonLabel: 'Timetable',
     title: 'Weekly Class Timetable',
     description:
-      'View and manage all Monday–Friday lectures, tutorials, and labs with venues, lecturer details, and quick class additions.',
+      'View and manage all Monday–Friday lectures, tutorials, and labs with your live Study Week badge, venues, lecturer details, and quick additions.',
     highlights: [
-      'Subjects added here automatically fill Exam & Attendance dropdowns',
-      'Highlights your current live class and upcoming room',
+      'Subjects added here automatically fill Exam, Tasks & Attendance dropdowns',
+      'Clean mobile and tablet layout with zero overlapping badges',
     ],
     accent: 'sky',
     targetSelector: '[data-tour="mobile-timetable"]',
@@ -216,7 +272,7 @@ export const MOBILE_ONBOARDING_STEPS: OnboardingStep[] = [
   },
   {
     id: 'mobile-scan',
-    badge: 'Button 3 of 10 · Quick QR Button',
+    badge: 'Button 3 of 14 · Quick QR Button',
     buttonLabel: 'Scan',
     title: 'Instant QR Attendance Scanner',
     description:
@@ -232,14 +288,14 @@ export const MOBILE_ONBOARDING_STEPS: OnboardingStep[] = [
   },
   {
     id: 'mobile-tasks',
-    badge: 'Button 4 of 10 · Bottom Bar',
+    badge: 'Button 4 of 14 · Bottom Bar',
     buttonLabel: 'Tasks',
     title: 'Assignments & Deadlines',
     description:
-      'Manage quizzes, assignments, and group projects with urgency badges so you stay ahead of every submission deadline.',
+      'Manage quizzes, assignments, and projects with a Timetable Subject Dropdown and urgency badges so you never miss a deadline.',
     highlights: [
       'Dot indicator alerts you whenever pending coursework remains',
-      'Mark items Submitted in one tap as you finish them',
+      'Supports Custom / Other subject names and 1-tap Submitted toggles',
     ],
     accent: 'emerald',
     targetSelector: '[data-tour="mobile-tasks"]',
@@ -248,11 +304,11 @@ export const MOBILE_ONBOARDING_STEPS: OnboardingStep[] = [
   },
   {
     id: 'mobile-more',
-    badge: 'Button 5 of 10 · Full Menu',
+    badge: 'Button 5 of 14 · Full Menu',
     buttonLabel: 'More',
     title: 'Open More Campus Tools',
     description:
-      'Tap More to slide open Calendar, CGPA Results, Achievements, Pomodoro Study Timer, Theme switcher, Settings, and Feedback.',
+      'Tap More to slide open Calendar, UniKL News, Finance, CGPA Results, Achievements, Pomodoro Time, Settings, AI Study Helper, and Send Feedback.',
     highlights: [
       'Let’s slide open the More menu now to inspect each tool inside',
     ],
@@ -263,23 +319,58 @@ export const MOBILE_ONBOARDING_STEPS: OnboardingStep[] = [
   },
   {
     id: 'drawer-calendar',
-    badge: 'Button 6 of 10 · Inside Menu',
+    badge: 'Button 6 of 14 · Inside Menu',
     buttonLabel: 'Calendar',
-    title: 'Academic Calendar & Phone Sync',
+    title: 'Academic Calendar & MY Holidays',
     description:
-      'Schedule exam dates, assignments, and events—and copy your private .ics calendar link to sync directly with your phone calendar.',
+      'Track exams, assignments, the shared Global Academic Calendar (Oct 2026 – 2027/28), and Malaysian Public Holidays (2026–2028) — synced to your phone.',
     highlights: [
-      'Sends proactive notifications before important deadlines',
-      'Supports rotating your private feed link for security',
+      'Switch between Kuala Lumpur, Selangor, and National Only holidays',
+      'Copy or rotate your private .ics phone calendar subscription link',
     ],
     accent: 'emerald',
     targetSelector: '[data-tour="sidebar-calendar"]',
     preferredPlacement: 'bottom',
     requiresMobileDrawer: true,
+    featureVersion: 2,
+  },
+  {
+    id: 'drawer-news',
+    badge: 'Button 7 of 14 · Inside Menu',
+    buttonLabel: 'UniKL News',
+    title: 'UniKL News & Announcements',
+    description:
+      'Check upcoming programmes, campus updates, and leadership notices with slideable pop-up highlights and full uncropped posters.',
+    highlights: [
+      'Tap Full View on any poster to zoom full screen and scan QR codes',
+    ],
+    accent: 'sky',
+    targetSelector: '[data-tour="sidebar-news"]',
+    preferredPlacement: 'bottom',
+    requiresMobileDrawer: true,
+    featureVersion: 2,
+    isNew: true,
+  },
+  {
+    id: 'drawer-finance',
+    badge: 'Button 8 of 14 · Inside Menu',
+    buttonLabel: 'Finance',
+    title: 'Student Finance & MARA Tracker',
+    description:
+      'Track Semester Fees (9 UBIS presets), Hostel / Rented House costs, and Registration Fees — with a MARA Loan toggle separating Covered by MARA from Self-Funded Due.',
+    highlights: [
+      'Pick UniKL Hostel, Rented House, or Staying with Family & sync due dates',
+    ],
+    accent: 'emerald',
+    targetSelector: '[data-tour="sidebar-finance"]',
+    preferredPlacement: 'bottom',
+    requiresMobileDrawer: true,
+    featureVersion: 2,
+    isNew: true,
   },
   {
     id: 'drawer-results',
-    badge: 'Button 7 of 10 · Inside Menu',
+    badge: 'Button 9 of 14 · Inside Menu',
     buttonLabel: 'Results & CGPA',
     title: 'Results & CGPA Calculator',
     description:
@@ -294,7 +385,7 @@ export const MOBILE_ONBOARDING_STEPS: OnboardingStep[] = [
   },
   {
     id: 'drawer-achievements',
-    badge: 'Button 8 of 10 · Inside Menu',
+    badge: 'Button 10 of 14 · Inside Menu',
     buttonLabel: 'Achievements',
     title: 'Achievements & Portfolio Photos',
     description:
@@ -309,7 +400,7 @@ export const MOBILE_ONBOARDING_STEPS: OnboardingStep[] = [
   },
   {
     id: 'drawer-pomodoro',
-    badge: 'Button 9 of 10 · Inside Menu',
+    badge: 'Button 11 of 14 · Inside Menu',
     buttonLabel: 'Pomodoro Time',
     title: 'Pomodoro Study Timer',
     description:
@@ -324,13 +415,13 @@ export const MOBILE_ONBOARDING_STEPS: OnboardingStep[] = [
   },
   {
     id: 'drawer-settings',
-    badge: 'Button 10 of 10 · Inside Menu',
+    badge: 'Button 12 of 14 · Inside Menu',
     buttonLabel: 'Theme & Settings',
-    title: 'Profile, Notifications & 2FA',
+    title: 'Profile, Push Alerts & 2FA',
     description:
-      'Customize alert timing, update your profile, turn on Two-Factor Authentication (2FA), or replay this App Guide anytime.',
+      'Configure high-priority lock-screen notifications, update your profile, turn on 2FA security, or replay this App Guide anytime.',
     highlights: [
-      'Includes Sign Out All Devices for extra account protection',
+      'Includes Android/Samsung tips & Sign Out All Devices protection',
     ],
     accent: 'sky',
     targetSelector: '[data-tour="sidebar-settings"]',
@@ -339,7 +430,7 @@ export const MOBILE_ONBOARDING_STEPS: OnboardingStep[] = [
   },
   {
     id: 'ai-study-helper',
-    badge: 'Button 11 of 11 · Inside Menu',
+    badge: 'Button 13 of 14 · Inside Menu',
     buttonLabel: 'AI Study Helper',
     title: 'Your Personal AI Study Coach',
     description:
@@ -349,6 +440,21 @@ export const MOBILE_ONBOARDING_STEPS: OnboardingStep[] = [
     ],
     accent: 'amber',
     targetSelector: '[data-tour="ai-study-helper"]',
+    preferredPlacement: 'top',
+    requiresMobileDrawer: true,
+  },
+  {
+    id: 'drawer-feedback',
+    badge: 'Button 14 of 14 · Inside Menu',
+    buttonLabel: 'Send Feedback',
+    title: 'Share Suggestions & Feedback',
+    description:
+      'Rate UniKL Hub (1–5 stars) and share suggestions, bug reports, or compliments directly with the developer team.',
+    highlights: [
+      'Help shape new campus features and improvements for all students',
+    ],
+    accent: 'indigo',
+    targetSelector: '[data-tour="sidebar-feedback"]',
     preferredPlacement: 'top',
     requiresMobileDrawer: true,
   },
@@ -372,6 +478,39 @@ export function shouldAutoShowOnboarding(
 ): boolean {
   if (!profile || localDismissed) return false;
   return profile.onboardingCompleted === false;
+}
+
+/**
+ * Determines whether existing users should see the one-time "What's New" spotlight
+ * covering features added after their last seen App Guide version.
+ */
+export function shouldAutoShowWhatsNew(
+  profile: { onboardingCompleted?: boolean } | null | undefined,
+  seenVersion: number | null | undefined,
+  currentVersion: number = APP_GUIDE_VERSION
+): boolean {
+  if (!profile || profile.onboardingCompleted !== true) return false;
+  const normalizedSeen =
+    typeof seenVersion === 'number' && Number.isFinite(seenVersion) ? seenVersion : 0;
+  return normalizedSeen < currentVersion;
+}
+
+/**
+ * Returns only the steps added or upgraded since `seenVersion`, with clean sequential badges.
+ */
+export function getWhatsNewStepsForViewport(
+  isMobile: boolean,
+  seenVersion = 0
+): OnboardingStep[] {
+  const normalizedSeen =
+    typeof seenVersion === 'number' && Number.isFinite(seenVersion) ? seenVersion : 0;
+  const all = getOnboardingStepsForViewport(isMobile);
+  const filtered = all.filter((step) => (step.featureVersion ?? 1) > normalizedSeen);
+  const total = filtered.length;
+  return filtered.map((step, idx) => ({
+    ...step,
+    badge: `What's New · ${idx + 1} of ${total}`,
+  }));
 }
 
 function clamp(val: number, min: number, max: number): number {
