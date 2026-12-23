@@ -138,6 +138,87 @@ export type PreferredAiProvider =
   | 'perplexity'
   | 'copilot';
 
+export type FinanceCategory =
+  | 'Semester Fee'
+  | 'Hostel / Accommodation'
+  | 'Registration Fee'
+  | 'Other';
+
+export type FinanceSponsor =
+  | 'Self-Sponsored'
+  | 'MARA'
+  | 'PTPTN'
+  | 'Scholarship'
+  | 'Other';
+
+export type FinanceStatus =
+  | 'Paid'
+  | 'Partial'
+  | 'Unpaid'
+  | 'Overdue'
+  | 'MARA Covered';
+
+export type AccommodationType =
+  | 'unikl_hostel'
+  | 'rented_house'
+  | 'not_applicable';
+
+export type FinanceBillingCycle = 'per_semester' | 'monthly' | 'one_time';
+
+export type StudentFeeType = 'local' | 'international';
+
+export interface FinancePrefs {
+  programmeId?: string;
+  studentType: StudentFeeType;
+  hasMaraLoan: boolean;
+  accommodationType: AccommodationType;
+  updatedAt?: string;
+}
+
+export interface FinanceItem {
+  id: string;
+  title: string;
+  category: FinanceCategory;
+  semester: string;
+  totalAmount: number;
+  paidAmount: number;
+  sponsor: FinanceSponsor;
+  coveredByMara?: boolean;
+  accommodationType?: AccommodationType;
+  billingCycle?: FinanceBillingCycle;
+  programmeId?: string;
+  studentType?: StudentFeeType;
+  dueDate?: string; // YYYY-MM-DD
+  receiptRef?: string;
+  notes?: string;
+  updatedAt?: string;
+}
+
+export type NewsCategory =
+  | 'Upcoming Programme'
+  | 'Campus Update'
+  | 'Leadership & Admin'
+  | 'Academic Notice'
+  | 'General';
+
+export interface UniKLNewsItem {
+  id: string;
+  title: string;
+  summary: string;
+  content: string;
+  category: NewsCategory;
+  imageUrls: string[];
+  eventDate?: string; // YYYY-MM-DD
+  actionLabel?: string;
+  actionUrl?: string;
+  showInPopup: boolean;
+  isPublished: boolean;
+  isPinned: boolean;
+  expiresAt?: string; // YYYY-MM-DD
+  publishedAt: string; // ISO
+  updatedAt?: string;
+}
+
 export interface Profile {
   name: string;
   studentId: string;
@@ -147,6 +228,7 @@ export interface Profile {
   targetCgpa: number;
   semesterStartDate?: string; // YYYY-MM-DD
   portalAttendanceMeta?: PortalAttendanceSyncMeta | null;
+  financePrefs?: FinancePrefs | null;
   onboardingCompleted?: boolean;
   isAdmin?: boolean;
   preferredAi?: PreferredAiProvider;

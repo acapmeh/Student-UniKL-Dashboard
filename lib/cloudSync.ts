@@ -6,6 +6,7 @@ import {
   DEFAULT_ATTENDANCE_RECORDS,
   DEFAULT_CALENDAR_EVENTS,
   DEFAULT_EXAMS,
+  DEFAULT_FINANCE_ITEMS,
   DEFAULT_PROFILE,
   DEFAULT_RESULTS,
   DEFAULT_TASKS,
@@ -14,6 +15,7 @@ import {
   STORAGE_KEYS,
 } from './storage';
 import {
+  AccommodationType,
   Achievement,
   AttendanceRecord,
   AttendanceSource,
@@ -22,13 +24,20 @@ import {
   CalendarEventType,
   ClassEntry,
   ExamPaper,
+  FinanceBillingCycle,
+  FinanceCategory,
+  FinanceItem,
+  FinanceSponsor,
+  NewsCategory,
   Profile,
   Semester,
+  StudentFeeType,
   StudyPlanData,
   Subject,
   TaskItem,
   TaskStatus,
   TaskType,
+  UniKLNewsItem,
 } from './types';
 import {
   enqueueSyncOperation,
@@ -56,6 +65,14 @@ import {
 import type { NotificationPreferences } from './notificationHelper';
 import type { SerializedPushSubscription } from './pushHelper';
 import { hadLegacyAdvisorSample, sanitizeAdvisor } from './advisorHelper';
+import {
+  buildNewsImagePath,
+  MAX_NEWS_PHOTOS,
+  NEWS_CATEGORIES,
+  sanitizeNewsActionUrl,
+  sortNewsItems,
+} from './newsHelper';
+import { compressImageFile } from './imageCompression';
 
 export interface SyncMeta {
   lastSyncedAt?: string;
@@ -284,6 +301,75 @@ export function fromDbAttendanceRecord(d: DbAttendanceRecord): AttendanceRecord 
   };
 }
 
+interface DbFinanceItem {
+  id: string;
+  title: string;
+  category: FinanceCategory;
+  semester: string;
+  total_amount: number | string;
+  paid_amount: number | string;
+  sponsor: FinanceSponsor;
+  covered_by_mara?: boolean;
+  accommodation_type?: AccommodationType | null;
+  billing_cycle?: FinanceBillingCycle | null;
+  programme_id?: string | null;
+  student_type?: StudentFeeType | null;
+  due_date?: string | null;
+  receipt_ref?: string | null;
+  notes?: string | null;
+  updated_at?: string;
+  created_at?: string;
+}
+
+export function toDbFinanceItem(
+  userId: string,
+  item: FinanceItem,
+  updatedAt: string
+) {
+  return {
+    id: item.id,
+    user_id: userId,
+    title: item.title,
+    category: item.category,
+    semester: item.semester,
+    total_amount: Number.isFinite(item.totalAmount) ? item.totalAmount : 0,
+    paid_amount: Number.isFinite(item.paidAmount) ? item.paidAmount : 0,
+    sponsor: item.sponsor || 'Self-Sponsored',
+    covered_by_mara: Boolean(item.coveredByMara || item.sponsor === 'MARA'),
+    accommodation_type: item.accommodationType || null,
+    billing_cycle: item.billingCycle || 'per_semester',
+    programme_id: item.programmeId || null,
+    student_type: item.studentType || 'local',
+    due_date: item.dueDate || null,
+    receipt_ref: item.receiptRef || null,
+    notes: item.notes || null,
+    updated_at: updatedAt,
+  };
+}
+
+export function fromDbFinanceItem(d: DbFinanceItem): FinanceItem {
+  const total = Number(d.total_amount);
+  const paid = Number(d.paid_amount);
+  return {
+    id: d.id,
+    title: d.title,
+    category: d.category,
+    semester: d.semester,
+    totalAmount: Number.isFinite(total) ? total : 0,
+    paidAmount: Number.isFinite(paid) ? paid : 0,
+    sponsor: d.sponsor || 'Self-Sponsored',
+    coveredByMara: Boolean(d.covered_by_mara || d.sponsor === 'MARA'),
+    accommodationType: d.accommodation_type || undefined,
+    billingCycle: d.billing_cycle || undefined,
+    programmeId: d.programme_id || undefined,
+    studentType: d.student_type || undefined,
+    dueDate: d.due_date || undefined,
+    receiptRef: d.receipt_ref || undefined,
+    notes: d.notes || undefined,
+    updatedAt: d.updated_at || d.created_at,
+  };
+}
+
 function toDbProfile(userId: string, profile: Profile, updatedAt: string) {
   return {
     id: userId,
@@ -295,6 +381,7 @@ function toDbProfile(userId: string, profile: Profile, updatedAt: string) {
     target_cgpa: profile.targetCgpa,
     semester_start_date: profile.semesterStartDate || null,
     portal_attendance_meta: profile.portalAttendanceMeta ?? null,
+    finance_prefs: profile.financePrefs ?? null,
     onboarding_completed: Boolean(profile.onboardingCompleted),
     preferred_ai: profile.preferredAi || 'gemini',
     advisor: profile.advisor || null,
@@ -528,6 +615,39 @@ async function executeSyncOp(userId: string, op: SyncOperation): Promise<void> {
       return;
     }
 
+    case 'finance_items': {
+      if (op.action === 'delete') {
+        const { error } = await supabase
+          .from('student_finance_items')
+          .delete()
+          .eq('id', op.recordId)
+          .eq('user_id', userId);
+        assertNoSbError(error);
+        return;
+      }
+      if (op.action === 'replace_all') {
+        const list = (op.payload as FinanceItem[]) || [];
+        const { error: delErr } = await supabase
+          .from('student_finance_items')
+          .delete()
+          .eq('user_id', userId);
+        assertNoSbError(delErr);
+        if (list.length > 0) {
+          const { error: upErr } = await supabase
+            .from('student_finance_items')
+            .upsert(list.map((f) => toDbFinanceItem(userId, f, f.updatedAt || ts)));
+          assertNoSbError(upErr);
+        }
+        return;
+      }
+      const item = op.payload as FinanceItem;
+      const { error } = await supabase
+        .from('student_finance_items')
+        .upsert(toDbFinanceItem(userId, item, ts));
+      assertNoSbError(error);
+      return;
+    }
+
     case 'profile': {
       const profile = op.payload as Profile;
       const { error } = await supabase
@@ -656,7 +776,13 @@ export async function syncRecordDelete(
  * Queues a full-collection replacement (e.g. Study Plan sync or reset) and flushes when online.
  */
 export async function syncReplaceAll<T extends { id?: string; updatedAt?: string }>(
-  entity: 'classes' | 'semesters' | 'tasks' | 'achievements' | 'attendance_records',
+  entity:
+    | 'classes'
+    | 'semesters'
+    | 'tasks'
+    | 'achievements'
+    | 'attendance_records'
+    | 'finance_items',
   items: T[],
   userId?: string | null
 ): Promise<T[]> {
@@ -1119,6 +1245,18 @@ export async function loadAndMergeProfile(userId?: string | null): Promise<Profi
       return remoteMeta || localMeta || null;
     })();
 
+    const remoteFinancePrefs = (data.finance_prefs as Profile['financePrefs']) ?? null;
+    const localFinancePrefs = local.financePrefs ?? null;
+    const resolvedFinancePrefs = (() => {
+      if (localFinancePrefs && remoteFinancePrefs) {
+        return parseTimestampMs(localFinancePrefs.updatedAt) >=
+          parseTimestampMs(remoteFinancePrefs.updatedAt)
+          ? localFinancePrefs
+          : remoteFinancePrefs;
+      }
+      return remoteFinancePrefs || localFinancePrefs || null;
+    })();
+
     const resolvedOnboardingCompleted =
       data.onboarding_completed === true || local.onboardingCompleted === true
         ? true
@@ -1139,6 +1277,7 @@ export async function loadAndMergeProfile(userId?: string | null): Promise<Profi
       targetCgpa: data.target_cgpa ? parseFloat(data.target_cgpa) : local.targetCgpa,
       semesterStartDate: data.semester_start_date || local.semesterStartDate,
       portalAttendanceMeta: resolvedPortalMeta,
+      financePrefs: resolvedFinancePrefs,
       onboardingCompleted: resolvedOnboardingCompleted,
       preferredAi: resolvedPreferredAi,
       advisor: sanitizeAdvisor(data.advisor || local.advisor),
@@ -1152,6 +1291,7 @@ export async function loadAndMergeProfile(userId?: string | null): Promise<Profi
     const finalProfile: Profile = {
       ...cleanProfile,
       portalAttendanceMeta: resolvedPortalMeta ?? cleanProfile.portalAttendanceMeta ?? null,
+      financePrefs: resolvedFinancePrefs ?? cleanProfile.financePrefs ?? null,
       onboardingCompleted: resolvedOnboardingCompleted,
       preferredAi: (cleanProfile.preferredAi as Profile['preferredAi']) || resolvedPreferredAi,
       advisor: sanitizeAdvisor(cleanProfile.advisor),
@@ -1247,6 +1387,86 @@ export async function loadAndMergeAttendanceRecords(
   }
 }
 
+export async function loadAndMergeFinanceItems(
+  userId?: string | null
+): Promise<FinanceItem[]> {
+  const local = storage.get<FinanceItem[]>(
+    STORAGE_KEYS.FINANCE_ITEMS,
+    DEFAULT_FINANCE_ITEMS
+  );
+  if (!userId || !isOnlineBrowser()) return local;
+
+  try {
+    await flushPendingSync(userId);
+    const { data, error } = await supabase
+      .from('student_finance_items')
+      .select('*')
+      .eq('user_id', userId)
+      .order('updated_at', { ascending: false });
+    if (error) return local;
+
+    if (!data || data.length === 0) {
+      if (local.length > 0) {
+        const ts = nowIso();
+        const stamped = local.map((item) => ({ ...item, updatedAt: item.updatedAt || ts }));
+        await supabase
+          .from('student_finance_items')
+          .upsert(stamped.map((item) => toDbFinanceItem(userId, item, item.updatedAt!)));
+      }
+      return local;
+    }
+
+    const remote: FinanceItem[] = (data as unknown as DbFinanceItem[]).map(
+      fromDbFinanceItem
+    );
+
+    const sets = extractPendingSyncSets(getSyncQueue(), 'finance_items');
+    const merged = mergeLwwCollections(local, remote, sets);
+    storage.set(STORAGE_KEYS.FINANCE_ITEMS, merged);
+    return merged;
+  } catch (err) {
+    console.warn('Offline/cloud merge fallback for finance_items:', err);
+    return local;
+  }
+}
+
+export async function syncUpsertFinanceItem(
+  item: FinanceItem,
+  userId?: string | null
+): Promise<FinanceItem> {
+  const ts = nowIso();
+  const stamped: FinanceItem = {
+    ...item,
+    coveredByMara: Boolean(item.coveredByMara || item.sponsor === 'MARA'),
+    updatedAt: ts,
+  };
+  const current = storage.get<FinanceItem[]>(
+    STORAGE_KEYS.FINANCE_ITEMS,
+    DEFAULT_FINANCE_ITEMS
+  );
+  const exists = current.some((f) => f.id === stamped.id);
+  const next = exists
+    ? current.map((f) => (f.id === stamped.id ? stamped : f))
+    : [stamped, ...current];
+  storage.set(STORAGE_KEYS.FINANCE_ITEMS, next);
+  return syncRecordUpsert('finance_items', stamped, userId);
+}
+
+export async function syncDeleteFinanceItem(
+  id: string,
+  userId?: string | null
+): Promise<void> {
+  const current = storage.get<FinanceItem[]>(
+    STORAGE_KEYS.FINANCE_ITEMS,
+    DEFAULT_FINANCE_ITEMS
+  );
+  storage.set(
+    STORAGE_KEYS.FINANCE_ITEMS,
+    current.filter((f) => f.id !== id)
+  );
+  await syncRecordDelete('finance_items', id, userId);
+}
+
 /**
  * Reconciles all pending offline mutations and refreshes all synced entities from Supabase.
  */
@@ -1262,6 +1482,7 @@ export async function syncAllEntitiesWithCloud(userId: string): Promise<void> {
     loadAndMergeAchievements(userId),
     loadAndMergeExams(userId),
     loadAndMergeAttendanceRecords(userId),
+    loadAndMergeFinanceItems(userId),
     loadAndMergeStudyPlan(userId),
   ]);
   setSyncMeta({ lastSyncedAt: nowIso(), lastError: null });
@@ -1564,6 +1785,157 @@ export async function deleteGlobalAcademicPhase(
     return {
       ok: false,
       error: err instanceof Error ? err.message : 'Failed to delete academic calendar phase.',
+    };
+  }
+}
+
+export async function loadGlobalUniKLNews(
+  includeDrafts = false
+): Promise<UniKLNewsItem[]> {
+  const cached = storage.get<UniKLNewsItem[]>(STORAGE_KEYS.UNIKL_NEWS, []);
+  if (!isOnlineBrowser()) {
+    return includeDrafts ? sortNewsItems(cached) : sortNewsItems(cached.filter((n) => n.isPublished));
+  }
+
+  try {
+    let query = supabase
+      .from('unikl_news')
+      .select('*')
+      .order('is_pinned', { ascending: false })
+      .order('published_at', { ascending: false });
+
+    if (!includeDrafts) {
+      query = query.eq('is_published', true);
+    }
+
+    const { data, error } = await query;
+    if (error || !data) {
+      return includeDrafts
+        ? sortNewsItems(cached)
+        : sortNewsItems(cached.filter((n) => n.isPublished));
+    }
+
+    const mapped: UniKLNewsItem[] = data.map((row) => {
+      const cat = NEWS_CATEGORIES.includes(row.category as NewsCategory)
+        ? (row.category as NewsCategory)
+        : 'Campus Update';
+      const rawImgs: unknown[] = Array.isArray(row.image_urls) ? row.image_urls : [];
+      const imageUrls = rawImgs
+        .filter((u: unknown): u is string => typeof u === 'string' && u.trim().length > 0)
+        .slice(0, MAX_NEWS_PHOTOS);
+      return {
+        id: row.id as string,
+        title: row.title as string,
+        summary: row.summary as string,
+        content: row.content as string,
+        category: cat,
+        imageUrls,
+        eventDate: (row.event_date as string) || undefined,
+        actionLabel: (row.action_label as string) || undefined,
+        actionUrl: sanitizeNewsActionUrl(row.action_url as string | null) || undefined,
+        showInPopup: row.show_in_popup !== false,
+        isPublished: row.is_published !== false,
+        isPinned: Boolean(row.is_pinned),
+        expiresAt: (row.expires_at as string) || undefined,
+        publishedAt: (row.published_at as string) || new Date().toISOString(),
+        updatedAt: (row.updated_at as string) || undefined,
+      };
+    });
+
+    const sorted = sortNewsItems(mapped);
+    if (!includeDrafts) {
+      storage.set(STORAGE_KEYS.UNIKL_NEWS, sorted);
+    } else {
+      storage.set(
+        STORAGE_KEYS.UNIKL_NEWS,
+        sorted.filter((item) => item.isPublished)
+      );
+    }
+    return sorted;
+  } catch (err) {
+    console.warn('Offline fallback for global UniKL news:', err);
+    return includeDrafts
+      ? sortNewsItems(cached)
+      : sortNewsItems(cached.filter((n) => n.isPublished));
+  }
+}
+
+export async function upsertGlobalUniKLNews(
+  item: UniKLNewsItem
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const safeUrl = sanitizeNewsActionUrl(item.actionUrl);
+    const ts = new Date().toISOString();
+    const { error } = await supabase.from('unikl_news').upsert({
+      id: item.id,
+      title: item.title.trim(),
+      summary: item.summary.trim(),
+      content: item.content.trim(),
+      category: item.category,
+      image_urls: (item.imageUrls || []).slice(0, MAX_NEWS_PHOTOS),
+      event_date: item.eventDate || null,
+      action_label: item.actionLabel?.trim() || null,
+      action_url: safeUrl,
+      show_in_popup: Boolean(item.showInPopup),
+      is_published: Boolean(item.isPublished),
+      is_pinned: Boolean(item.isPinned),
+      expires_at: item.expiresAt || null,
+      published_at: item.publishedAt || ts,
+      updated_at: ts,
+    });
+    if (error) return { ok: false, error: error.message };
+    await loadGlobalUniKLNews(true);
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to save UniKL news item.',
+    };
+  }
+}
+
+export async function deleteGlobalUniKLNews(
+  id: string
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const { error } = await supabase.from('unikl_news').delete().eq('id', id);
+    if (error) return { ok: false, error: error.message };
+    await loadGlobalUniKLNews(true);
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to delete UniKL news item.',
+    };
+  }
+}
+
+export async function uploadNewsPhoto(
+  file: File,
+  newsId: string,
+  index: number
+): Promise<{ url: string | null; error?: string }> {
+  if (!isOnlineBrowser()) {
+    return { url: null, error: 'Connect to the internet to upload news photos.' };
+  }
+  try {
+    const { blob } = await compressImageFile(file, 1440, 0.84);
+    const path = buildNewsImagePath(newsId, index);
+    const { error } = await supabase.storage
+      .from('news-images')
+      .upload(path, blob, {
+        contentType: 'image/jpeg',
+        upsert: true,
+      });
+    if (error) {
+      return { url: null, error: error.message };
+    }
+    const { data } = supabase.storage.from('news-images').getPublicUrl(path);
+    return { url: data.publicUrl || null };
+  } catch (err) {
+    return {
+      url: null,
+      error: err instanceof Error ? err.message : 'Failed to upload news photo.',
     };
   }
 }

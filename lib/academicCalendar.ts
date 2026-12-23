@@ -119,6 +119,24 @@ function makePhase(
   };
 }
 
+export const UNIKL_ACADEMIC_CALENDAR_OCT_2026: AcademicCalendarSession[] = [
+  {
+    id: '2026-2027-1',
+    title: 'OCTOBER 2026',
+    code: '2026/2027-1',
+    shortLabel: 'Oct 2026',
+    isShortSem: false,
+    phases: [
+      makePhase('2026-2027-1', 'OCTOBER 2026', '2026/2027-1', 'Oct 2026', false, 'lectures-1', 'Lectures (Part 1)', 'lectures', '2026-10-12', '2026-11-29', '7 weeks', -6),
+      makePhase('2026-2027-1', 'OCTOBER 2026', '2026/2027-1', 'Oct 2026', false, 'mid-break', 'Mid-Semester Break', 'mid-break', '2026-11-30', '2026-12-06', '1 week', -5),
+      makePhase('2026-2027-1', 'OCTOBER 2026', '2026/2027-1', 'Oct 2026', false, 'lectures-2', 'Lectures (Part 2)', 'lectures', '2026-12-07', '2027-01-24', '7 weeks', -4),
+      makePhase('2026-2027-1', 'OCTOBER 2026', '2026/2027-1', 'Oct 2026', false, 'revision', 'Study Week', 'revision', '2027-01-25', '2027-01-29', '5 days', -3),
+      makePhase('2026-2027-1', 'OCTOBER 2026', '2026/2027-1', 'Oct 2026', false, 'exam', 'Final Examination', 'exam', '2027-01-30', '2027-02-14', '2 weeks', -2),
+      makePhase('2026-2027-1', 'OCTOBER 2026', '2026/2027-1', 'Oct 2026', false, 'sem-break', 'Semester Break', 'sem-break', '2027-02-15', '2027-02-28', '2 weeks', -1),
+    ],
+  },
+];
+
 export const UNIKL_ACADEMIC_CALENDAR_2027_2028: AcademicCalendarSession[] = [
   {
     id: '2026-2027-2',
@@ -169,8 +187,142 @@ export const UNIKL_ACADEMIC_CALENDAR_2027_2028: AcademicCalendarSession[] = [
   },
 ];
 
+export const UNIKL_ACADEMIC_CALENDAR_SESSIONS: AcademicCalendarSession[] = [
+  ...UNIKL_ACADEMIC_CALENDAR_OCT_2026,
+  ...UNIKL_ACADEMIC_CALENDAR_2027_2028,
+];
+
 export function getAllAcademicPhases(): AcademicCalendarPhase[] {
-  return UNIKL_ACADEMIC_CALENDAR_2027_2028.flatMap((session) => session.phases);
+  return UNIKL_ACADEMIC_CALENDAR_SESSIONS.flatMap((session) => session.phases);
+}
+
+export interface StudyWeekInfo {
+  badgeLabel: string;
+  shortLabel: string;
+  kind: AcademicPhaseKind;
+  weekNumber?: number;
+  totalLectureWeeks?: number;
+  sessionId: AcademicSessionId;
+  sessionShortLabel: string;
+  sessionTitle: string;
+  activity: string;
+  phaseStartDate: string;
+  phaseEndDate: string;
+}
+
+const DAY_MS = 86_400_000;
+
+function isoToUtcMs(dateStr: string): number | null {
+  const parts = parseIsoParts(dateStr);
+  if (!parts) return null;
+  return Date.UTC(parts.y, parts.m - 1, parts.d);
+}
+
+function toIsoDateFromInput(dateOrIso: Date | string): string | null {
+  if (typeof dateOrIso === 'string') {
+    const match = /^(\d{4}-\d{2}-\d{2})/.exec(dateOrIso.trim());
+    return match ? match[1] : null;
+  }
+  if (dateOrIso instanceof Date && !Number.isNaN(dateOrIso.getTime())) {
+    const y = dateOrIso.getFullYear();
+    const m = String(dateOrIso.getMonth() + 1).padStart(2, '0');
+    const d = String(dateOrIso.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+  return null;
+}
+
+function getLecturePhaseWeekCount(phase: AcademicCalendarPhase): number {
+  const startMs = isoToUtcMs(phase.startDate);
+  const endMs = isoToUtcMs(phase.endDate);
+  const fromDates =
+    startMs !== null && endMs !== null && endMs >= startMs
+      ? Math.max(1, Math.ceil((endMs - startMs + DAY_MS) / (7 * DAY_MS)))
+      : 0;
+  const labelMatch = /(\d+)\s*week/i.exec(phase.durationLabel || '');
+  if (labelMatch) {
+    const parsed = parseInt(labelMatch[1], 10);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  return fromDates || 1;
+}
+
+/**
+ * Resolves the active UniKL academic phase / lecture week for a given date using
+ * UTC-safe YYYY-MM-DD arithmetic.
+ */
+export function getCurrentStudyWeekInfo(
+  dateOrIso: Date | string,
+  livePhases?: AcademicCalendarPhase[]
+): StudyWeekInfo | null {
+  const iso = toIsoDateFromInput(dateOrIso);
+  if (!iso) return null;
+
+  const phases = livePhases && livePhases.length > 0 ? livePhases : getAllAcademicPhases();
+  const matching = phases.filter((p) => iso >= p.startDate && iso <= p.endDate);
+  if (matching.length === 0) return null;
+
+  matching.sort((a, b) => {
+    const priDiff = (PHASE_PRIORITY[b.kind] ?? 0) - (PHASE_PRIORITY[a.kind] ?? 0);
+    if (priDiff !== 0) return priDiff;
+    return b.startDate.localeCompare(a.startDate);
+  });
+
+  const active = matching[0];
+  let weekNumber: number | undefined;
+  let totalLectureWeeks: number | undefined;
+  let shortLabel = active.activity;
+
+  if (active.kind === 'lectures') {
+    const sessionLectures = phases
+      .filter((p) => p.sessionId === active.sessionId && p.kind === 'lectures')
+      .sort((a, b) => a.startDate.localeCompare(b.startDate));
+
+    let completedWeeksBefore = 0;
+    let total = 0;
+    for (const lp of sessionLectures) {
+      const weeks = getLecturePhaseWeekCount(lp);
+      total += weeks;
+      if (lp.endDate < active.startDate) {
+        completedWeeksBefore += weeks;
+      }
+    }
+
+    const curMs = isoToUtcMs(iso);
+    const startMs = isoToUtcMs(active.startDate);
+    const diffDays =
+      curMs !== null && startMs !== null ? Math.max(0, Math.floor((curMs - startMs) / DAY_MS)) : 0;
+    const rawWeek = completedWeeksBefore + Math.floor(diffDays / 7) + 1;
+    totalLectureWeeks = total > 0 ? total : rawWeek;
+    weekNumber = Math.min(Math.max(1, rawWeek), totalLectureWeeks);
+    shortLabel = `Week ${weekNumber}`;
+  } else if (active.kind === 'mid-break') {
+    shortLabel = 'Mid-Sem Break';
+  } else if (active.kind === 'revision') {
+    shortLabel = /study/i.test(active.activity) ? 'Study Week' : 'Revision Week';
+  } else if (active.kind === 'exam') {
+    shortLabel = 'Final Exam';
+  } else if (active.kind === 'sem-break') {
+    shortLabel = 'Sem Break';
+  } else if (active.kind === 'orientation') {
+    shortLabel = 'Orientation';
+  } else if (active.kind === 'registration') {
+    shortLabel = 'Registration';
+  }
+
+  return {
+    badgeLabel: shortLabel,
+    shortLabel,
+    kind: active.kind,
+    weekNumber,
+    totalLectureWeeks,
+    sessionId: active.sessionId,
+    sessionShortLabel: active.sessionShortLabel,
+    sessionTitle: active.sessionLabel,
+    activity: active.activity,
+    phaseStartDate: active.startDate,
+    phaseEndDate: active.endDate,
+  };
 }
 
 export function groupAcademicPhasesToSessions(
@@ -278,7 +430,7 @@ export function formatAcademicDateRange(startDate: string, endDate: string): str
 export function buildSessionMilestoneEvents(
   sessionId: AcademicSessionId,
   nowIso: string = new Date().toISOString(),
-  sessions: AcademicCalendarSession[] = UNIKL_ACADEMIC_CALENDAR_2027_2028
+  sessions: AcademicCalendarSession[] = UNIKL_ACADEMIC_CALENDAR_SESSIONS
 ): CalendarEvent[] {
   const session = sessions.find((s) => s.id === sessionId);
   if (!session) return [];

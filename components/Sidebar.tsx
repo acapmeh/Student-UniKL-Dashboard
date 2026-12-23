@@ -22,10 +22,20 @@ import {
   QrCode,
   Compass,
   Sparkles,
+  Newspaper,
+  Wallet,
 } from 'lucide-react';
 import { useAuth } from './Auth/AuthProvider';
-import { DEFAULT_PROFILE, DEFAULT_TASKS, storage, STORAGE_KEYS } from '@/lib/storage';
-import { Profile, TaskItem } from '@/lib/types';
+import {
+  DEFAULT_FINANCE_ITEMS,
+  DEFAULT_PROFILE,
+  DEFAULT_TASKS,
+  storage,
+  STORAGE_KEYS,
+} from '@/lib/storage';
+import { FinanceItem, Profile, TaskItem, UniKLNewsItem } from '@/lib/types';
+import { countUnreadNews } from '@/lib/newsHelper';
+import { computeFinanceSummary } from '@/lib/financeHelper';
 import { useTheme } from './ThemeProvider';
 import { usePwa } from './PWA/PwaProvider';
 import { NextClassTopBar } from './Dashboard/NextClassTopBar';
@@ -35,6 +45,8 @@ export function Sidebar() {
   const pathname = usePathname();
   const [profile, setProfile] = useState<Profile>(DEFAULT_PROFILE);
   const [pendingTasksCount, setPendingTasksCount] = useState(0);
+  const [unreadNewsCount, setUnreadNewsCount] = useState(0);
+  const [financeHasDue, setFinanceHasDue] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const { currentTheme, themePreset, setTheme } = useTheme();
@@ -45,10 +57,22 @@ export function Sidebar() {
 
   useEffect(() => {
     const loadData = () => {
+      const now = new Date();
+      const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+        now.getDate()
+      ).padStart(2, '0')}`;
       const p = storage.get<Profile>(STORAGE_KEYS.PROFILE, DEFAULT_PROFILE);
       setProfile(p);
       const tasks = storage.get<TaskItem[]>(STORAGE_KEYS.TASKS, DEFAULT_TASKS);
       setPendingTasksCount(tasks.filter((t) => t.status !== 'Submitted').length);
+      const news = storage.get<UniKLNewsItem[]>(STORAGE_KEYS.UNIKL_NEWS, []);
+      const readIds = storage.get<string[]>(STORAGE_KEYS.NEWS_READ_IDS, []);
+      setUnreadNewsCount(countUnreadNews(news, readIds, todayIso));
+      const financeItems = storage.get<FinanceItem[]>(
+        STORAGE_KEYS.FINANCE_ITEMS,
+        DEFAULT_FINANCE_ITEMS
+      );
+      setFinanceHasDue(computeFinanceSummary(financeItems, todayIso).selfFundedDue > 0);
     };
     loadData();
 
@@ -119,6 +143,20 @@ export function Sidebar() {
       icon: CalendarRange,
       badge: null,
       tourId: 'sidebar-calendar',
+    },
+    {
+      name: 'UniKL News',
+      href: '/news',
+      icon: Newspaper,
+      badge: unreadNewsCount > 0 ? `${unreadNewsCount} New` : null,
+      tourId: 'sidebar-news',
+    },
+    {
+      name: 'Finance',
+      href: '/finance',
+      icon: Wallet,
+      badge: financeHasDue ? 'Due' : null,
+      tourId: 'sidebar-finance',
     },
     {
       name: 'Results & CGPA',
@@ -228,7 +266,10 @@ export function Sidebar() {
           </div>
 
           {navLinks.map((item) => {
-            const isActive = pathname === item.href;
+            const isActive =
+              item.href === '/'
+                ? pathname === '/'
+                : pathname === item.href || Boolean(pathname?.startsWith(`${item.href}/`));
             const Icon = item.icon;
 
             return (

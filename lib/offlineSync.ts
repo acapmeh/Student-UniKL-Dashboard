@@ -6,6 +6,7 @@ export type SyncEntityType =
   | 'exams'
   | 'calendar_events'
   | 'attendance_records'
+  | 'finance_items'
   | 'profile'
   | 'study_plan';
 

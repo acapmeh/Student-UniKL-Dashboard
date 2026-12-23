@@ -4,6 +4,8 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Clock, MapPin, User, ChevronRight, PlusCircle, CheckCircle2, Globe, Video, ExternalLink } from 'lucide-react';
 import { DEFAULT_TIMETABLE, storage, STORAGE_KEYS } from '@/lib/storage';
+import { AcademicCalendarPhase, getAllAcademicPhases, getCurrentStudyWeekInfo, StudyWeekInfo } from '@/lib/academicCalendar';
+import { loadGlobalAcademicCalendarPhases } from '@/lib/cloudSync';
 import { ClassEntry } from '@/lib/types';
 import { formatTimeRange12h, getClassTimingStatus } from '@/lib/timeUtils';
 import { getWeekdayDateInfo } from '@/lib/dashboardHelper';
@@ -11,15 +13,80 @@ import { MS_TEAMS_APP_URL } from '@/lib/teamsLauncher';
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
+function getStudyWeekBadgeStyles(kind: StudyWeekInfo['kind']): { pill: string; dot: string } {
+  switch (kind) {
+    case 'revision':
+      return {
+        pill: 'bg-violet-500/15 text-violet-700 dark:text-violet-300 border-violet-500/30',
+        dot: 'bg-violet-500',
+      };
+    case 'exam':
+      return {
+        pill: 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30',
+        dot: 'bg-rose-500',
+      };
+    case 'mid-break':
+      return {
+        pill: 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/35',
+        dot: 'bg-amber-500',
+      };
+    case 'sem-break':
+      return {
+        pill: 'bg-teal-500/15 text-teal-700 dark:text-teal-300 border-teal-500/30',
+        dot: 'bg-teal-500',
+      };
+    case 'orientation':
+      return {
+        pill: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30',
+        dot: 'bg-emerald-500',
+      };
+    case 'registration':
+      return {
+        pill: 'bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border-cyan-500/30',
+        dot: 'bg-cyan-500',
+      };
+    case 'lectures':
+    default:
+      return {
+        pill: 'bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/30',
+        dot: 'bg-blue-500',
+      };
+  }
+}
+
 export function TodaySchedule() {
   const [classes, setClasses] = useState<ClassEntry[]>(DEFAULT_TIMETABLE);
+  const [academicPhases, setAcademicPhases] = useState<AcademicCalendarPhase[]>(() =>
+    getAllAcademicPhases()
+  );
   const [selectedDay, setSelectedDay] = useState<number>(0);
   const [isRealToday, setIsRealToday] = useState(true);
   const [now, setNow] = useState<Date | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
+
+    const readCachedPhases = () => {
+      const cached = storage.get<AcademicCalendarPhase[]>(
+        STORAGE_KEYS.ACADEMIC_CALENDAR,
+        getAllAcademicPhases()
+      );
+      return cached.length > 0 ? cached : getAllAcademicPhases();
+    };
+
     const data = storage.get<ClassEntry[]>(STORAGE_KEYS.TIMETABLE, DEFAULT_TIMETABLE);
     setClasses(data);
+    setAcademicPhases(readCachedPhases());
+
+    loadGlobalAcademicCalendarPhases()
+      .then((livePhases) => {
+        if (!cancelled && livePhases.length > 0) {
+          setAcademicPhases(livePhases);
+        }
+      })
+      .catch(() => {
+        // Keep cached/default academic calendar phases on offline fallback
+      });
 
     const syncClock = () => {
       const current = new Date();
@@ -41,9 +108,11 @@ export function TodaySchedule() {
     const intervalId = window.setInterval(syncClock, 1000);
     const handleUpdate = () => {
       setClasses(storage.get<ClassEntry[]>(STORAGE_KEYS.TIMETABLE, DEFAULT_TIMETABLE));
+      setAcademicPhases(readCachedPhases());
     };
     window.addEventListener('dashboard_storage_update', handleUpdate);
     return () => {
+      cancelled = true;
       window.clearInterval(intervalId);
       window.removeEventListener('dashboard_storage_update', handleUpdate);
     };
@@ -56,21 +125,35 @@ export function TodaySchedule() {
   const realTodayIndex = now ? (now.getDay() === 0 ? 6 : now.getDay() - 1) : -1;
   const showTodayHeading = isRealToday && (now === null || selectedDay === realTodayIndex);
   const selectedDateInfo = getWeekdayDateInfo(selectedDay, now);
+  const studyWeek = now ? getCurrentStudyWeekInfo(now, academicPhases) : null;
+  const studyWeekStyle = studyWeek ? getStudyWeekBadgeStyles(studyWeek.kind) : null;
 
   return (
-    <div className="rounded-3xl bg-card border border-border p-5 sm:p-7 shadow-card">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-border">
-        <div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span className="w-3 h-3 rounded-full bg-accent animate-pulse shadow-glow" />
-            <h2 className="text-xl font-bold text-fg">
+    <div className="rounded-3xl bg-card border border-border p-4 sm:p-6 lg:p-7 shadow-card min-w-0">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 pb-5 border-b border-border min-w-0">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-accent animate-pulse shadow-glow shrink-0" />
+            <h2 className="text-lg sm:text-xl font-bold text-fg leading-tight break-words">
               {showTodayHeading ? "Today's Schedule" : `${DAYS[selectedDay]}'s Schedule`}
             </h2>
-            <span className="text-xs px-2.5 py-1 rounded-full bg-bg border border-border text-muted font-bold">
+            {studyWeek && studyWeekStyle && (
+              <span
+                className={`inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-extrabold px-2.5 py-1 rounded-full border shrink-0 whitespace-nowrap ${studyWeekStyle.pill}`}
+                title={`${studyWeek.activity} • ${studyWeek.sessionTitle}`}
+              >
+                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${studyWeekStyle.dot}`} />
+                <span>{studyWeek.badgeLabel}</span>
+                {studyWeek.sessionShortLabel && (
+                  <span className="font-semibold opacity-80">• {studyWeek.sessionShortLabel}</span>
+                )}
+              </span>
+            )}
+            <span className="text-[11px] sm:text-xs px-2.5 py-1 rounded-full bg-bg border border-border text-muted font-bold shrink-0 whitespace-nowrap">
               {dayClasses.length} {dayClasses.length === 1 ? 'Slot' : 'Slots'}
             </span>
             {selectedDateInfo.shortDate && (
-              <span className="text-xs font-semibold text-muted">
+              <span className="text-xs font-semibold text-muted shrink-0 whitespace-nowrap">
                 {selectedDateInfo.shortDate}
               </span>
             )}
@@ -78,7 +161,7 @@ export function TodaySchedule() {
         </div>
 
         {/* Day switch pills with calendar dates & today dot */}
-        <div className="grid grid-cols-5 sm:flex sm:items-center gap-1 sm:gap-1.5 bg-bg p-1 sm:p-1.5 rounded-2xl border border-border w-full sm:w-auto">
+        <div className="grid grid-cols-5 lg:flex lg:items-center gap-1 sm:gap-1.5 bg-bg p-1 sm:p-1.5 rounded-2xl border border-border w-full lg:w-auto min-w-0 shrink-0">
           {['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].map((dayName, idx) => {
             const count = classes.filter((c) => c.day === idx).length;
             const isSelected = selectedDay === idx;
@@ -87,13 +170,13 @@ export function TodaySchedule() {
               <button
                 key={dayName}
                 onClick={() => setSelectedDay(idx)}
-                className={`relative px-1.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 ${
+                className={`relative min-w-0 px-1 sm:px-2.5 lg:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold transition-all whitespace-nowrap flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 ${
                   isSelected
                     ? 'bg-accent text-accent-fg shadow-glow font-extrabold'
                     : 'text-muted hover:text-fg hover:bg-card-hover'
                 }`}
               >
-                <span className="flex items-center gap-1">
+                <span className="flex items-center gap-1 min-w-0">
                   <span>{dayName}</span>
                   {dateInfo.dayNumber !== null && (
                     <span className={isSelected ? 'opacity-90' : 'text-fg/80'}>
@@ -148,7 +231,7 @@ export function TodaySchedule() {
             return (
               <div
                 key={item.id}
-                className={`group relative flex flex-col sm:flex-row sm:items-center justify-between p-4 sm:p-5 rounded-2xl transition-all duration-200 gap-4 ${
+                className={`group relative flex flex-col md:flex-row md:items-center justify-between p-4 sm:p-5 rounded-2xl transition-all duration-200 gap-3.5 min-w-0 ${
                   timing.isLive
                     ? 'bg-bg border-2 border-accent/70 shadow-glow'
                     : timing.isStartingSoon
@@ -167,10 +250,10 @@ export function TodaySchedule() {
                   }}
                 />
 
-                <div className="pl-3.5 flex-1 min-w-0 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-5">
-                  {/* Fixed-width Time Column + Pre-Class / Live Status Pill */}
-                  <div className="sm:w-44 shrink-0 flex flex-wrap sm:flex-col items-start gap-1.5">
-                    <div className="flex items-center gap-1.5 text-xs font-bold text-fg bg-card px-3 py-1.5 rounded-xl border border-border tabular-nums">
+                <div className="pl-3.5 flex-1 min-w-0 flex flex-col md:flex-row md:items-center gap-3 md:gap-4 lg:gap-5">
+                  {/* Time Column + Pre-Class / Live Status Pill */}
+                  <div className="md:w-40 lg:w-44 shrink-0 flex flex-wrap md:flex-col items-start gap-1.5">
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-fg bg-card px-2.5 sm:px-3 py-1.5 rounded-xl border border-border tabular-nums whitespace-nowrap">
                       <Clock size={14} className="text-accent shrink-0" />
                       <span>
                         {formatTimeRange12h(item.startTime, item.endTime)}
@@ -178,13 +261,13 @@ export function TodaySchedule() {
                     </div>
 
                     {timing.isStartingSoon && (
-                      <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold font-mono tabular-nums px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/35">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold font-mono tabular-nums px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/35 whitespace-nowrap">
                         Starts in {timing.countdownLabel}
                       </span>
                     )}
 
                     {timing.isLive && (
-                      <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-500/40">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-500/40 whitespace-nowrap">
                         <span className="relative flex h-2 w-2 shrink-0">
                           <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-500 dark:bg-emerald-400 opacity-75" />
                           <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-600 dark:bg-emerald-400" />
@@ -195,13 +278,13 @@ export function TodaySchedule() {
                   </div>
 
                 <div className="flex-1 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
                     {item.code && (
                       <span className="font-mono font-black text-xs sm:text-sm px-2 py-0.5 rounded-md bg-card text-accent border border-accent/25 shrink-0">
                         {item.code}
                       </span>
                     )}
-                    <h3 className="font-extrabold text-fg text-sm sm:text-base group-hover:text-accent transition-colors leading-snug break-words">
+                    <h3 className="font-extrabold text-fg text-sm sm:text-base group-hover:text-accent transition-colors leading-snug break-words min-w-0">
                       {item.subject}
                     </h3>
                     {item.classType && (
@@ -211,34 +294,34 @@ export function TodaySchedule() {
                     )}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 mt-2 text-xs sm:text-sm text-muted font-medium">
-                    <span className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 mt-2 text-xs sm:text-sm text-muted font-medium min-w-0">
+                    <span className="flex items-start gap-1.5 min-w-0">
                       {item.isOnline ? (
                         <>
-                          <Globe size={14} className="text-sky-500 dark:text-sky-400 shrink-0" />
-                          <span className="text-sky-700 dark:text-sky-300 font-bold">{item.room}</span>
+                          <Globe size={14} className="text-sky-500 dark:text-sky-400 shrink-0 mt-0.5" />
+                          <span className="text-sky-700 dark:text-sky-300 font-bold break-words min-w-0">{item.room}</span>
                         </>
                       ) : (
                         <>
-                          <MapPin size={14} className="text-accent shrink-0" />
-                          <span>Venue: {item.room}</span>
+                          <MapPin size={14} className="text-accent shrink-0 mt-0.5" />
+                          <span className="break-words min-w-0">Venue: {item.room}</span>
                         </>
                       )}
                     </span>
 
                     {item.lecturer && (
-                      <span className="flex items-center gap-1.5">
-                        <User size={14} className="shrink-0" />
-                        <span>Lecturer: <strong>{item.lecturer}</strong></span>
+                      <span className="flex items-start gap-1.5 min-w-0">
+                        <User size={14} className="shrink-0 mt-0.5" />
+                        <span className="break-words min-w-0">Lecturer: <strong>{item.lecturer}</strong></span>
                       </span>
                     )}
                   </div>
                 </div>
               </div>
 
-              <div className="flex items-center sm:flex-col sm:items-end justify-between sm:justify-center gap-2 shrink-0 pl-3.5 sm:pl-0">
+              <div className="flex flex-wrap items-center md:flex-col md:items-end justify-between md:justify-center gap-2 shrink-0 pl-3.5 md:pl-0">
                 <span
-                  className={`text-xs px-3 py-1 rounded-xl font-bold border ${
+                  className={`text-xs px-3 py-1 rounded-xl font-bold border whitespace-nowrap ${
                     item.isOnline
                       ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30'
                       : 'bg-card text-fg border-border'
@@ -251,11 +334,11 @@ export function TodaySchedule() {
                   <a
                     href={MS_TEAMS_APP_URL}
                     title="Launch Microsoft Teams App"
-                    className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30 transition-colors"
+                    className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30 transition-colors whitespace-nowrap"
                   >
-                    <Video size={13} />
+                    <Video size={13} className="shrink-0" />
                     <span>Join Teams</span>
-                    <ExternalLink size={11} />
+                    <ExternalLink size={11} className="shrink-0" />
                   </a>
                 )}
               </div>

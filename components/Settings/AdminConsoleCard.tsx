@@ -1,12 +1,17 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Bell,
+  BellOff,
   CalendarRange,
   Check,
+  ImagePlus,
   KeyRound,
   Lock,
   MessageSquareHeart,
+  Newspaper,
+  Pin,
   Plus,
   RefreshCw,
   ShieldCheck,
@@ -14,6 +19,7 @@ import {
   Trash2,
   Unlock,
   Pencil,
+  X,
 } from 'lucide-react';
 import { useAuth } from '@/components/Auth/AuthProvider';
 import { supabase } from '@/lib/supabaseClient';
@@ -33,13 +39,46 @@ import {
   validateAdminPasscodePair,
 } from '@/lib/adminHelper';
 import {
+  MAX_NEWS_PHOTOS,
+  NEWS_CATEGORIES,
+  validateNewsDraft,
+} from '@/lib/newsHelper';
+import {
   deleteGlobalAcademicPhase,
+  deleteGlobalUniKLNews,
   loadGlobalAcademicCalendarPhases,
+  loadGlobalUniKLNews,
+  uploadNewsPhoto,
   upsertGlobalAcademicPhase,
+  upsertGlobalUniKLNews,
 } from '@/lib/cloudSync';
-import type { AdminFeedbackItem, FeedbackCategory } from '@/lib/types';
+import type {
+  AdminFeedbackItem,
+  FeedbackCategory,
+  NewsCategory,
+  UniKLNewsItem,
+} from '@/lib/types';
 
-type AdminTab = 'feedback' | 'calendar' | 'password';
+type AdminTab = 'feedback' | 'calendar' | 'news' | 'password';
+
+function createDraftNewsId(): string {
+  return `news-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+const EMPTY_NEWS_DRAFT: Partial<UniKLNewsItem> = {
+  title: '',
+  summary: '',
+  content: '',
+  category: 'Campus Update',
+  imageUrls: [],
+  eventDate: '',
+  actionLabel: '',
+  actionUrl: '',
+  showInPopup: true,
+  isPublished: true,
+  isPinned: false,
+  expiresAt: '',
+};
 
 const FILTER_OPTIONS: { id: FeedbackFilter; label: string }[] = [
   { id: 'all', label: 'All' },
@@ -100,6 +139,32 @@ export function AdminConsoleCard() {
   const [phaseErrors, setPhaseErrors] = useState<string[]>([]);
   const [phaseNotice, setPhaseNotice] = useState<string | null>(null);
   const [phaseBusy, setPhaseBusy] = useState(false);
+
+  // Global UniKL News states
+  const [newsItems, setNewsItems] = useState<UniKLNewsItem[]>([]);
+  const [newsLoading, setNewsLoading] = useState(false);
+  const [editingNewsId, setEditingNewsId] = useState<string | null>(null);
+  const [newsDraftId, setNewsDraftId] = useState<string>(() => createDraftNewsId());
+  const [newsDraft, setNewsDraft] = useState<Partial<UniKLNewsItem>>(EMPTY_NEWS_DRAFT);
+  const [newsErrors, setNewsErrors] = useState<string[]>([]);
+  const [newsNotice, setNewsNotice] = useState<string | null>(null);
+  const [newsBusy, setNewsBusy] = useState(false);
+  const [photoUploading, setPhotoUploading] = useState(false);
+  const newsFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const tabParam = params.get('adminTab');
+    if (
+      tabParam === 'news' ||
+      tabParam === 'calendar' ||
+      tabParam === 'feedback' ||
+      tabParam === 'password'
+    ) {
+      setActiveTab(tabParam);
+    }
+  }, []);
 
   const checkPasscodeStatus = useCallback(async () => {
     if (!user || !profile.isAdmin) return;
@@ -162,11 +227,22 @@ export function AdminConsoleCard() {
     }
   }, []);
 
+  const loadNews = useCallback(async () => {
+    setNewsLoading(true);
+    try {
+      const data = await loadGlobalUniKLNews(true);
+      setNewsItems(data);
+    } finally {
+      setNewsLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (!unlocked) return;
     void loadFeedback();
     void loadPhases();
-  }, [unlocked, loadFeedback, loadPhases]);
+    void loadNews();
+  }, [unlocked, loadFeedback, loadPhases, loadNews]);
 
   const filteredFeedback = useMemo(
     () => filterFeedbackItems(feedbackItems, feedbackFilter),
@@ -387,6 +463,178 @@ export function AdminConsoleCard() {
     }
   };
 
+  const handleResetNewsDraft = () => {
+    setEditingNewsId(null);
+    setNewsDraftId(createDraftNewsId());
+    setNewsDraft({ ...EMPTY_NEWS_DRAFT, imageUrls: [] });
+    setNewsErrors([]);
+  };
+
+  const handleStartEditNews = (item: UniKLNewsItem) => {
+    setEditingNewsId(item.id);
+    setNewsDraftId(item.id);
+    setNewsDraft({
+      ...item,
+      imageUrls: [...(item.imageUrls || [])],
+      eventDate: item.eventDate || '',
+      expiresAt: item.expiresAt || '',
+      actionLabel: item.actionLabel || '',
+      actionUrl: item.actionUrl || '',
+    });
+    setNewsErrors([]);
+    setNewsNotice(null);
+  };
+
+  const handleNewsPhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (files.length === 0) return;
+
+    const currentUrls = [...(newsDraft.imageUrls || [])];
+    const remainingSlots = MAX_NEWS_PHOTOS - currentUrls.length;
+    if (remainingSlots <= 0) {
+      setNewsErrors([`Maximum ${MAX_NEWS_PHOTOS} photos allowed per news post.`]);
+      return;
+    }
+
+    const toUpload = files.slice(0, remainingSlots);
+    setNewsErrors([]);
+    setPhotoUploading(true);
+    try {
+      const uploadedUrls: string[] = [];
+      const uploadErrors: string[] = [];
+      for (let i = 0; i < toUpload.length; i++) {
+        const res = await uploadNewsPhoto(toUpload[i], newsDraftId, currentUrls.length + i);
+        if (res.url) {
+          uploadedUrls.push(res.url);
+        } else {
+          uploadErrors.push(res.error || `Failed to upload ${toUpload[i].name}.`);
+        }
+      }
+      if (uploadedUrls.length > 0) {
+        setNewsDraft((prev) => ({
+          ...prev,
+          imageUrls: [...(prev.imageUrls || []), ...uploadedUrls].slice(0, MAX_NEWS_PHOTOS),
+        }));
+      }
+      if (uploadErrors.length > 0) {
+        setNewsErrors(uploadErrors);
+      }
+    } finally {
+      setPhotoUploading(false);
+    }
+  };
+
+  const handleRemoveNewsPhoto = (removeIdx: number) => {
+    setNewsDraft((prev) => ({
+      ...prev,
+      imageUrls: (prev.imageUrls || []).filter((_, idx) => idx !== removeIdx),
+    }));
+  };
+
+  const handleMakeCoverPhoto = (targetIdx: number) => {
+    setNewsDraft((prev) => {
+      const urls = [...(prev.imageUrls || [])];
+      if (targetIdx <= 0 || targetIdx >= urls.length) return prev;
+      const [selected] = urls.splice(targetIdx, 1);
+      urls.unshift(selected);
+      return { ...prev, imageUrls: urls };
+    });
+  };
+
+  const handleSaveNews = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setNewsErrors([]);
+    setNewsNotice(null);
+
+    const validation = validateNewsDraft(newsDraft);
+    if (validation.length > 0) {
+      setNewsErrors(validation);
+      return;
+    }
+
+    const existingItem = editingNewsId
+      ? newsItems.find((n) => n.id === editingNewsId)
+      : undefined;
+    const payload: UniKLNewsItem = {
+      id: editingNewsId || newsDraftId,
+      title: (newsDraft.title || '').trim(),
+      summary: (newsDraft.summary || '').trim(),
+      content: (newsDraft.content || '').trim(),
+      category: (newsDraft.category || 'Campus Update') as NewsCategory,
+      imageUrls: (newsDraft.imageUrls || []).slice(0, MAX_NEWS_PHOTOS),
+      eventDate: newsDraft.eventDate?.trim() || undefined,
+      actionLabel: newsDraft.actionLabel?.trim() || undefined,
+      actionUrl: newsDraft.actionUrl?.trim() || undefined,
+      showInPopup: Boolean(newsDraft.showInPopup),
+      isPublished: Boolean(newsDraft.isPublished),
+      isPinned: Boolean(newsDraft.isPinned),
+      expiresAt: newsDraft.expiresAt?.trim() || undefined,
+      publishedAt: existingItem?.publishedAt || new Date().toISOString(),
+    };
+
+    setNewsBusy(true);
+    try {
+      const res = await upsertGlobalUniKLNews(payload);
+      if (!res.ok) {
+        setNewsErrors([res.error || 'Could not save news post.']);
+        return;
+      }
+      await loadNews();
+      handleResetNewsDraft();
+      setNewsNotice(
+        payload.isPublished
+          ? `Published "${payload.title}" to all students${payload.showInPopup ? ' (active in pop-up)' : ''}.`
+          : `Saved draft "${payload.title}".`
+      );
+    } finally {
+      setNewsBusy(false);
+    }
+  };
+
+  const handleToggleNewsPopup = async (item: UniKLNewsItem) => {
+    setNewsBusy(true);
+    setNewsErrors([]);
+    setNewsNotice(null);
+    try {
+      const nextPopup = !item.showInPopup;
+      const res = await upsertGlobalUniKLNews({ ...item, showInPopup: nextPopup });
+      if (!res.ok) {
+        setNewsErrors([res.error || 'Failed to update pop-up status.']);
+        return;
+      }
+      await loadNews();
+      setNewsNotice(
+        nextPopup
+          ? `"${item.title}" will now appear in the student welcome pop-up.`
+          : `"${item.title}" removed from welcome pop-up.`
+      );
+    } finally {
+      setNewsBusy(false);
+    }
+  };
+
+  const handleDeleteNews = async (item: UniKLNewsItem) => {
+    if (!window.confirm(`Delete "${item.title}" for ALL students?`)) {
+      return;
+    }
+    setNewsBusy(true);
+    setNewsErrors([]);
+    setNewsNotice(null);
+    try {
+      const res = await deleteGlobalUniKLNews(item.id);
+      if (!res.ok) {
+        setNewsErrors([res.error || 'Failed to delete news post.']);
+        return;
+      }
+      await loadNews();
+      if (editingNewsId === item.id) handleResetNewsDraft();
+      setNewsNotice(`Deleted "${item.title}".`);
+    } finally {
+      setNewsBusy(false);
+    }
+  };
+
   return (
     <section
       id="admin-console"
@@ -402,7 +650,7 @@ export function AdminConsoleCard() {
               Admin Console
             </h2>
             <p className="text-xs text-muted truncate">
-              Private owner workspace • Feedback Inbox & Global Academic Calendar
+              Private owner workspace • Feedback, Calendar & UniKL News
             </p>
           </div>
         </div>
@@ -537,42 +785,54 @@ export function AdminConsoleCard() {
       ) : (
         <div className="space-y-5">
           {/* Tabs */}
-          <div className="flex flex-wrap items-center gap-1.5 bg-bg p-1 rounded-2xl border border-border w-fit">
+          <div className="flex flex-wrap sm:inline-flex items-center gap-1.5 bg-bg p-1.5 rounded-2xl border border-border w-full sm:w-auto max-w-full">
             <button
               type="button"
               onClick={() => setActiveTab('feedback')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+              className={`min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
                 activeTab === 'feedback'
                   ? 'bg-accent text-accent-fg'
                   : 'text-muted hover:text-fg'
               }`}
             >
-              <MessageSquareHeart size={14} />
-              <span>Feedback Inbox ({feedbackStats.unreviewed})</span>
+              <MessageSquareHeart size={14} className="shrink-0" />
+              <span>Feedback ({feedbackStats.unreviewed})</span>
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('calendar')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+              className={`min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
                 activeTab === 'calendar'
                   ? 'bg-accent text-accent-fg'
                   : 'text-muted hover:text-fg'
               }`}
             >
-              <CalendarRange size={14} />
-              <span>Academic Calendar ({phases.length})</span>
+              <CalendarRange size={14} className="shrink-0" />
+              <span>Calendar ({phases.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('news')}
+              className={`min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                activeTab === 'news'
+                  ? 'bg-accent text-accent-fg'
+                  : 'text-muted hover:text-fg'
+              }`}
+            >
+              <Newspaper size={14} className="shrink-0" />
+              <span>UniKL News ({newsItems.length})</span>
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('password')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+              className={`min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
                 activeTab === 'password'
                   ? 'bg-accent text-accent-fg'
                   : 'text-muted hover:text-fg'
               }`}
             >
-              <KeyRound size={14} />
-              <span>Admin Password</span>
+              <KeyRound size={14} className="shrink-0" />
+              <span>Password</span>
             </button>
           </div>
 
@@ -902,7 +1162,392 @@ export function AdminConsoleCard() {
             </div>
           )}
 
-          {/* Tab 3: Change Admin Password */}
+          {/* Tab 3: UniKL News Manager */}
+          {activeTab === 'news' && (
+            <div className="space-y-5">
+              {newsNotice && (
+                <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-600 dark:text-emerald-300 text-xs font-semibold">
+                  {newsNotice}
+                </div>
+              )}
+
+              <form
+                onSubmit={handleSaveNews}
+                className="p-4 sm:p-5 rounded-2xl bg-bg border border-border space-y-4"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-black text-fg">
+                    {editingNewsId ? 'Edit UniKL News Post' : 'Create UniKL News Post'}
+                  </h3>
+                  {editingNewsId && (
+                    <button
+                      type="button"
+                      onClick={handleResetNewsDraft}
+                      className="min-h-[36px] px-2.5 text-xs font-bold text-muted hover:text-fg cursor-pointer"
+                    >
+                      Cancel Edit
+                    </button>
+                  )}
+                </div>
+
+                {newsErrors.length > 0 && (
+                  <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/35 text-rose-400 text-xs space-y-1">
+                    {newsErrors.map((err) => (
+                      <p key={err}>{err}</p>
+                    ))}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                  <div className="md:col-span-2 space-y-1">
+                    <label className="block font-bold uppercase tracking-wider text-muted text-[11px]">
+                      Headline Title *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. UniKL Campus Innovation Week 2027"
+                      value={newsDraft.title || ''}
+                      onChange={(e) => setNewsDraft({ ...newsDraft, title: e.target.value })}
+                      className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-card border border-border focus:border-accent text-fg outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block font-bold uppercase tracking-wider text-muted text-[11px]">
+                      Category *
+                    </label>
+                    <select
+                      value={newsDraft.category || 'Campus Update'}
+                      onChange={(e) =>
+                        setNewsDraft({
+                          ...newsDraft,
+                          category: e.target.value as NewsCategory,
+                        })
+                      }
+                      className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-card border border-border focus:border-accent text-fg outline-none cursor-pointer"
+                    >
+                      {NEWS_CATEGORIES.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="space-y-1 text-xs">
+                  <label className="block font-bold uppercase tracking-wider text-muted text-[11px]">
+                    Short Summary (shown on pop-up & cards) *
+                  </label>
+                  <textarea
+                    required
+                    rows={2}
+                    placeholder="Concise 1–2 sentence preview..."
+                    value={newsDraft.summary || ''}
+                    onChange={(e) => setNewsDraft({ ...newsDraft, summary: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl bg-card border border-border focus:border-accent text-fg outline-none resize-y"
+                  />
+                </div>
+
+                <div className="space-y-1 text-xs">
+                  <label className="block font-bold uppercase tracking-wider text-muted text-[11px]">
+                    Full Content *
+                  </label>
+                  <textarea
+                    required
+                    rows={5}
+                    placeholder="Write full announcement details, schedule, venue, registration info..."
+                    value={newsDraft.content || ''}
+                    onChange={(e) => setNewsDraft({ ...newsDraft, content: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl bg-card border border-border focus:border-accent text-fg outline-none resize-y"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                  <div className="space-y-1">
+                    <label className="block font-bold uppercase tracking-wider text-muted text-[11px]">
+                      Event Date (optional)
+                    </label>
+                    <input
+                      type="date"
+                      value={newsDraft.eventDate || ''}
+                      onChange={(e) => setNewsDraft({ ...newsDraft, eventDate: e.target.value })}
+                      className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-card border border-border focus:border-accent text-fg outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block font-bold uppercase tracking-wider text-muted text-[11px]">
+                      Pop-up Expiry (optional)
+                    </label>
+                    <input
+                      type="date"
+                      value={newsDraft.expiresAt || ''}
+                      onChange={(e) => setNewsDraft({ ...newsDraft, expiresAt: e.target.value })}
+                      className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-card border border-border focus:border-accent text-fg outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block font-bold uppercase tracking-wider text-muted text-[11px]">
+                      CTA Button Label
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Register Now"
+                      value={newsDraft.actionLabel || ''}
+                      onChange={(e) => setNewsDraft({ ...newsDraft, actionLabel: e.target.value })}
+                      className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-card border border-border focus:border-accent text-fg outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block font-bold uppercase tracking-wider text-muted text-[11px]">
+                      CTA Link (https://)
+                    </label>
+                    <input
+                      type="url"
+                      placeholder="https://..."
+                      value={newsDraft.actionUrl || ''}
+                      onChange={(e) => setNewsDraft({ ...newsDraft, actionUrl: e.target.value })}
+                      className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-card border border-border focus:border-accent text-fg outline-none"
+                    />
+                  </div>
+                </div>
+
+                {/* Photo Uploader (up to 5 photos) */}
+                <div className="space-y-2.5 p-3.5 rounded-2xl bg-card border border-border">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-black text-fg">
+                        Photos ({(newsDraft.imageUrls || []).length} / {MAX_NEWS_PHOTOS})
+                      </p>
+                      <p className="text-[11px] text-muted">
+                        First photo is used as the Cover on the pop-up & card grid.
+                      </p>
+                    </div>
+                    <input
+                      ref={newsFileInputRef}
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      onChange={(e) => void handleNewsPhotoSelect(e)}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      disabled={
+                        photoUploading || (newsDraft.imageUrls || []).length >= MAX_NEWS_PHOTOS
+                      }
+                      onClick={() => newsFileInputRef.current?.click()}
+                      className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-accent/15 hover:bg-accent/25 border border-accent/40 text-accent text-xs font-bold disabled:opacity-50 cursor-pointer"
+                    >
+                      <ImagePlus size={14} />
+                      <span>{photoUploading ? 'Uploading...' : 'Add Photos'}</span>
+                    </button>
+                  </div>
+
+                  {(newsDraft.imageUrls || []).length > 0 && (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
+                      {(newsDraft.imageUrls || []).map((url, idx) => (
+                        <div
+                          key={`${url}-${idx}`}
+                          className="relative group aspect-[16/10] rounded-xl overflow-hidden bg-bg border border-border"
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={url} alt={`Upload ${idx + 1}`} className="w-full h-full object-cover" />
+                          {idx === 0 ? (
+                            <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-full bg-accent text-accent-fg text-[10px] font-black shadow-xs">
+                              Cover
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleMakeCoverPhoto(idx)}
+                              className="absolute bottom-1.5 left-1.5 px-2 py-0.5 rounded-full bg-black/70 text-white text-[10px] font-bold hover:bg-black cursor-pointer"
+                            >
+                              Set Cover
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveNewsPhoto(idx)}
+                            aria-label={`Remove photo ${idx + 1}`}
+                            className="absolute top-1.5 right-1.5 w-7 h-7 rounded-full bg-black/70 hover:bg-rose-600 text-white flex items-center justify-center cursor-pointer"
+                          >
+                            <X size={13} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Visibility Toggles */}
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-1">
+                  <label className="min-h-[36px] inline-flex items-center gap-2 text-xs font-bold text-fg cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(newsDraft.showInPopup)}
+                      onChange={(e) =>
+                        setNewsDraft({ ...newsDraft, showInPopup: e.target.checked })
+                      }
+                      className="w-4 h-4 accent-[var(--color-accent)]"
+                    />
+                    Show in Student Pop-up
+                  </label>
+                  <label className="min-h-[36px] inline-flex items-center gap-2 text-xs font-bold text-fg cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(newsDraft.isPinned)}
+                      onChange={(e) =>
+                        setNewsDraft({ ...newsDraft, isPinned: e.target.checked })
+                      }
+                      className="w-4 h-4 accent-[var(--color-accent)]"
+                    />
+                    Pin to Top
+                  </label>
+                  <label className="min-h-[36px] inline-flex items-center gap-2 text-xs font-bold text-fg cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(newsDraft.isPublished)}
+                      onChange={(e) =>
+                        setNewsDraft({ ...newsDraft, isPublished: e.target.checked })
+                      }
+                      className="w-4 h-4 accent-[var(--color-accent)]"
+                    />
+                    Published (Live to All Students)
+                  </label>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => void loadNews()}
+                    className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-card border border-border text-xs font-bold text-fg hover:bg-card-hover cursor-pointer"
+                  >
+                    <RefreshCw size={13} className={newsLoading ? 'animate-spin' : ''} />
+                    <span>Refresh</span>
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={newsBusy || photoUploading}
+                    className="min-h-[44px] inline-flex items-center gap-1.5 px-5 rounded-xl bg-accent text-accent-fg text-xs font-black hover:opacity-90 disabled:opacity-60 cursor-pointer"
+                  >
+                    <Plus size={15} />
+                    <span>
+                      {newsBusy
+                        ? 'Saving...'
+                        : editingNewsId
+                          ? 'Update News Post'
+                          : 'Save News Post'}
+                    </span>
+                  </button>
+                </div>
+              </form>
+
+              {/* Existing News List */}
+              <div className="space-y-2.5 max-h-[28rem] overflow-y-auto pr-1">
+                {newsLoading ? (
+                  <p className="text-xs text-muted py-4">Loading UniKL news...</p>
+                ) : newsItems.length === 0 ? (
+                  <p className="text-xs text-muted py-6 text-center rounded-2xl bg-bg border border-dashed border-border">
+                    No news posts yet. Create your first announcement above!
+                  </p>
+                ) : (
+                  newsItems.map((item) => (
+                    <div
+                      key={item.id}
+                      className="p-3.5 rounded-2xl bg-bg border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div className="flex items-start gap-3 min-w-0">
+                        {item.imageUrls?.[0] ? (
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img
+                            src={item.imageUrls[0]}
+                            alt=""
+                            className="w-14 h-10 rounded-xl object-cover shrink-0 border border-border"
+                          />
+                        ) : (
+                          <div className="w-14 h-10 rounded-xl bg-card border border-border flex items-center justify-center text-muted shrink-0">
+                            <Newspaper size={16} />
+                          </div>
+                        )}
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                item.isPublished
+                                  ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-500'
+                                  : 'bg-card border-border text-muted'
+                              }`}
+                            >
+                              {item.isPublished ? 'Live' : 'Draft'}
+                            </span>
+                            {item.showInPopup && (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 border border-amber-500/35 text-amber-500">
+                                Pop-up
+                              </span>
+                            )}
+                            {item.isPinned && (
+                              <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/15 border border-sky-500/35 text-sky-400">
+                                <Pin size={9} />
+                                Pinned
+                              </span>
+                            )}
+                            <span className="text-[10px] font-semibold text-muted">
+                              {item.imageUrls?.length || 0} photo
+                              {(item.imageUrls?.length || 0) === 1 ? '' : 's'}
+                            </span>
+                          </div>
+                          <p className="text-xs sm:text-sm font-bold text-fg truncate">
+                            {item.title}
+                          </p>
+                          <p className="text-[11px] text-muted truncate">
+                            {item.category}
+                            {item.eventDate ? ` • Event ${item.eventDate}` : ''}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={newsBusy}
+                          onClick={() => void handleToggleNewsPopup(item)}
+                          title={item.showInPopup ? 'Remove from Pop-up' : 'Show in Pop-up'}
+                          aria-label={item.showInPopup ? `Hide ${item.title} from popup` : `Show ${item.title} in popup`}
+                          className={`min-h-[40px] min-w-[40px] px-2.5 rounded-xl border flex items-center justify-center cursor-pointer disabled:opacity-50 ${
+                            item.showInPopup
+                              ? 'bg-amber-500/15 border-amber-500/35 text-amber-500'
+                              : 'bg-card border-border text-muted hover:text-fg'
+                          }`}
+                        >
+                          {item.showInPopup ? <Bell size={14} /> : <BellOff size={14} />}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleStartEditNews(item)}
+                          aria-label={`Edit ${item.title}`}
+                          className="min-h-[40px] min-w-[40px] rounded-xl bg-card border border-border hover:border-accent/40 text-muted hover:text-fg flex items-center justify-center cursor-pointer"
+                        >
+                          <Pencil size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={newsBusy}
+                          onClick={() => void handleDeleteNews(item)}
+                          aria-label={`Delete ${item.title}`}
+                          className="min-h-[40px] min-w-[40px] rounded-xl bg-card border border-border hover:border-rose-500/40 text-muted hover:text-rose-400 flex items-center justify-center cursor-pointer disabled:opacity-50"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Tab 4: Change Admin Password */}
           {activeTab === 'password' && (
             <form onSubmit={handleChangePasscode} className="max-w-sm space-y-3.5">
               <p className="text-xs text-muted leading-relaxed">

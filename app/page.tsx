@@ -8,6 +8,7 @@ import { DeadlineTrackerWidget } from '@/components/Dashboard/DeadlineTrackerWid
 import { ExamCountdownCard } from '@/components/Dashboard/ExamCountdownCard';
 import { RecentResultsPreview } from '@/components/DashboardHome/RecentResultsPreview';
 import { CgpaCard } from '@/components/DashboardHome/CgpaCard';
+import { FinanceAlertWidget } from '@/components/Dashboard/FinanceAlertWidget';
 
 export default function DashboardPage() {
   return (
@@ -30,6 +31,7 @@ export default function DashboardPage() {
         </div>
 
         <aside className="xl:col-span-4 space-y-6 min-w-0">
+          <FinanceAlertWidget />
           <section>
             <DeadlineTrackerWidget />
           </section>

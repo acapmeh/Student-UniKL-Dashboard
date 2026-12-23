@@ -4,6 +4,7 @@ import {
   CalendarEvent,
   ClassEntry,
   ExamPaper,
+  FinanceItem,
   Profile,
   Semester,
   TaskItem,
@@ -32,6 +33,10 @@ export const STORAGE_KEYS = {
   NOTIFICATION_SENT: `${PREFIX}notification_sent`,
   ATTENDANCE_RECORDS: `${PREFIX}attendance_records`,
   ATTENDANCE_SETTINGS: `${PREFIX}attendance_settings`,
+  FINANCE_ITEMS: `${PREFIX}finance_items`,
+  UNIKL_NEWS: `${PREFIX}unikl_news`,
+  NEWS_POPUP_SEEN_SIG: `${PREFIX}news_popup_seen_sig`,
+  NEWS_READ_IDS: `${PREFIX}news_read_ids`,
   ONBOARDING_DISMISSED: 'unikl_onboarding_dismissed',
 };
 
@@ -308,6 +313,8 @@ export const DEFAULT_TASKS: TaskItem[] = [
 export const DEFAULT_CALENDAR_EVENTS: CalendarEvent[] = [];
 
 export const DEFAULT_ATTENDANCE_RECORDS: AttendanceRecord[] = [];
+
+export const DEFAULT_FINANCE_ITEMS: FinanceItem[] = [];
 
 /**
  * Returns the Monday 4 weeks before `now` formatted as local `YYYY-MM-DD`.

@@ -2,28 +2,36 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   UNIKL_ACADEMIC_CALENDAR_2027_2028,
+  UNIKL_ACADEMIC_CALENDAR_OCT_2026,
+  UNIKL_ACADEMIC_CALENDAR_SESSIONS,
   buildSessionMilestoneEvents,
   formatAcademicDateRange,
   getAcademicPhaseDatesInMonth,
   getAcademicPhasesForDate,
   getAllAcademicPhases,
+  getCurrentStudyWeekInfo,
   groupAcademicPhasesToSessions,
   mergeMilestoneEventsIdempotently,
   validateAcademicPhaseDraft,
 } from '../.tmp-test/lib/academicCalendar.js';
 
-test('UNIKL_ACADEMIC_CALENDAR_2027_2028 encodes all 3 sessions and 22 phases from Table 1a', () => {
+test('UNIKL_ACADEMIC_CALENDAR_2027_2028 encodes all 3 sessions and 22 phases from Table 1a, plus Oct 2026 for 28 total', () => {
   assert.equal(UNIKL_ACADEMIC_CALENDAR_2027_2028.length, 3);
   assert.equal(UNIKL_ACADEMIC_CALENDAR_2027_2028[0].phases.length, 8);
   assert.equal(UNIKL_ACADEMIC_CALENDAR_2027_2028[1].phases.length, 6);
   assert.equal(UNIKL_ACADEMIC_CALENDAR_2027_2028[2].phases.length, 8);
-  assert.equal(getAllAcademicPhases().length, 22);
+  assert.equal(UNIKL_ACADEMIC_CALENDAR_OCT_2026.length, 1);
+  assert.equal(UNIKL_ACADEMIC_CALENDAR_OCT_2026[0].phases.length, 6);
+  assert.equal(UNIKL_ACADEMIC_CALENDAR_SESSIONS.length, 4);
+  assert.equal(getAllAcademicPhases().length, 28);
 });
 
 test('getAcademicPhasesForDate resolves exact boundaries and returns empty outside range', () => {
   const reg = getAcademicPhasesForDate('2027-02-27');
-  assert.equal(reg.length, 1);
-  assert.equal(reg[0].activity, 'New Intake Registration');
+  assert.equal(reg.length, 2);
+  assert.equal(reg[0].sessionId, '2026-2027-1');
+  assert.equal(reg[0].kind, 'sem-break');
+  assert.equal(reg[1].activity, 'New Intake Registration');
 
   const midBreakStart = getAcademicPhasesForDate('2027-04-19');
   const midBreakEnd = getAcademicPhasesForDate('2027-04-25');
@@ -39,7 +47,7 @@ test('getAcademicPhasesForDate resolves exact boundaries and returns empty outsi
   assert.equal(lastDay.length, 1);
   assert.equal(lastDay[0].kind, 'sem-break');
 
-  assert.deepEqual(getAcademicPhasesForDate('2026-12-22'), []);
+  assert.deepEqual(getAcademicPhasesForDate('2026-10-11'), []);
   assert.deepEqual(getAcademicPhasesForDate('2028-03-08'), []);
   assert.deepEqual(getAcademicPhasesForDate('invalid'), []);
 });
@@ -129,10 +137,38 @@ test('groupAcademicPhasesToSessions groups custom future sessions chronologicall
     },
   ];
   const sessions = groupAcademicPhasesToSessions(custom);
-  assert.equal(sessions.length, 4);
-  assert.equal(sessions[3].id, '2028-2029-1');
+  assert.equal(sessions.length, 5);
+  assert.equal(sessions[4].id, '2028-2029-1');
   assert.equal(getAcademicPhasesForDate('2028-06-25', custom)[0].sessionShortLabel, 'Mar 2028');
   assert.equal(getAcademicPhaseDatesInMonth(2028, 5, custom).get('2028-06-25')?.kind, 'exam');
+});
+
+test('getCurrentStudyWeekInfo resolves October 2026 weeks, breaks, Study Week, Final Exam, and Sem Break', () => {
+  assert.equal(getCurrentStudyWeekInfo('2026-10-11'), null);
+
+  const w1 = getCurrentStudyWeekInfo('2026-10-12');
+  assert.equal(w1?.badgeLabel, 'Week 1');
+  assert.equal(w1?.shortLabel, 'Week 1');
+  assert.equal(w1?.weekNumber, 1);
+  assert.equal(w1?.totalLectureWeeks, 14);
+  assert.equal(w1?.sessionId, '2026-2027-1');
+
+  assert.equal(getCurrentStudyWeekInfo('2026-11-29')?.badgeLabel, 'Week 7');
+  assert.equal(getCurrentStudyWeekInfo('2026-12-02')?.badgeLabel, 'Mid-Sem Break');
+  assert.equal(getCurrentStudyWeekInfo('2026-12-07')?.badgeLabel, 'Week 8');
+  assert.equal(getCurrentStudyWeekInfo('2026-12-21')?.badgeLabel, 'Week 10');
+  assert.equal(getCurrentStudyWeekInfo('2026-12-23')?.badgeLabel, 'Week 10');
+  assert.equal(getCurrentStudyWeekInfo('2026-12-27')?.badgeLabel, 'Week 10');
+  assert.equal(getCurrentStudyWeekInfo('2027-01-20')?.badgeLabel, 'Week 14');
+
+  assert.equal(getCurrentStudyWeekInfo('2027-01-25')?.badgeLabel, 'Study Week');
+  assert.equal(getCurrentStudyWeekInfo('2027-01-29')?.badgeLabel, 'Study Week');
+
+  assert.equal(getCurrentStudyWeekInfo('2027-01-30')?.badgeLabel, 'Final Exam');
+  assert.equal(getCurrentStudyWeekInfo('2027-02-14')?.badgeLabel, 'Final Exam');
+
+  assert.equal(getCurrentStudyWeekInfo('2027-02-15')?.badgeLabel, 'Sem Break');
+  assert.equal(getCurrentStudyWeekInfo('2027-02-28')?.badgeLabel, 'Sem Break');
 });
 
 test('validateAcademicPhaseDraft validates required fields and date ordering', () => {

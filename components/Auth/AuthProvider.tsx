@@ -88,6 +88,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           targetCgpa: data.target_cgpa ? parseFloat(data.target_cgpa) : 3.85,
           semesterStartDate: data.semester_start_date || undefined,
           portalAttendanceMeta: (data.portal_attendance_meta as Profile['portalAttendanceMeta']) ?? null,
+          financePrefs: (data.finance_prefs as Profile['financePrefs']) ?? null,
           onboardingCompleted:
             data.onboarding_completed === true
               ? true

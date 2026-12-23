@@ -15,12 +15,60 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { ClassEntry, StudyPlanData } from '@/lib/types';
+import {
+  AcademicCalendarPhase,
+  getAllAcademicPhases,
+  getCurrentStudyWeekInfo,
+  StudyWeekInfo,
+} from '@/lib/academicCalendar';
+import { loadGlobalAcademicCalendarPhases } from '@/lib/cloudSync';
 import { getCardContrastTheme } from '@/lib/colorUtils';
 import { formatTimeRange12h, getClassTimingStatus } from '@/lib/timeUtils';
 import { lookupStudyPlanSubject } from '@/lib/studyPlanHelper';
 import { STORAGE_KEYS, storage } from '@/lib/storage';
 import { AddClassModal } from './AddClassModal';
 import { StudyPlanModal } from './StudyPlanModal';
+
+function getStudyWeekBadgeStyles(kind: StudyWeekInfo['kind']): { pill: string; dot: string } {
+  switch (kind) {
+    case 'revision':
+      return {
+        pill: 'bg-violet-500/15 text-violet-700 dark:text-violet-300 border-violet-500/30',
+        dot: 'bg-violet-500',
+      };
+    case 'exam':
+      return {
+        pill: 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30',
+        dot: 'bg-rose-500',
+      };
+    case 'mid-break':
+      return {
+        pill: 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/35',
+        dot: 'bg-amber-500',
+      };
+    case 'sem-break':
+      return {
+        pill: 'bg-teal-500/15 text-teal-700 dark:text-teal-300 border-teal-500/30',
+        dot: 'bg-teal-500',
+      };
+    case 'orientation':
+      return {
+        pill: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30',
+        dot: 'bg-emerald-500',
+      };
+    case 'registration':
+      return {
+        pill: 'bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border-cyan-500/30',
+        dot: 'bg-cyan-500',
+      };
+    case 'lectures':
+    default:
+      return {
+        pill: 'bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/30',
+        dot: 'bg-blue-500',
+      };
+  }
+}
 
 interface TimetableGridProps {
   classes: ClassEntry[];
@@ -135,24 +183,46 @@ export function TimetableGrid({ classes, onSaveClass, onDeleteClass }: Timetable
   const [editingClass, setEditingClass] = useState<ClassEntry | null>(null);
   const [studyPlanModalOpen, setStudyPlanModalOpen] = useState(false);
   const [studyPlan, setStudyPlan] = useState<StudyPlanData | null>(null);
+  const [academicPhases, setAcademicPhases] = useState<AcademicCalendarPhase[]>(() =>
+    getAllAcademicPhases()
+  );
   const [selectedMobileDay, setSelectedMobileDay] = useState<number>(0);
   const [viewMode, setViewMode] = useState<'matrix' | 'daily'>('daily');
   const [now, setNow] = useState<Date | null>(null);
 
   React.useEffect(() => {
+    let cancelled = false;
     if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
       setViewMode('matrix');
     }
-    const syncPlan = () => {
-      setStudyPlan(storage.get<StudyPlanData | null>(STORAGE_KEYS.STUDY_PLAN, null));
+    const readCachedPhases = () => {
+      const cached = storage.get<AcademicCalendarPhase[]>(
+        STORAGE_KEYS.ACADEMIC_CALENDAR,
+        getAllAcademicPhases()
+      );
+      return cached.length > 0 ? cached : getAllAcademicPhases();
     };
-    syncPlan();
+    const syncStorage = () => {
+      setStudyPlan(storage.get<StudyPlanData | null>(STORAGE_KEYS.STUDY_PLAN, null));
+      setAcademicPhases(readCachedPhases());
+    };
+    syncStorage();
+    loadGlobalAcademicCalendarPhases()
+      .then((livePhases) => {
+        if (!cancelled && livePhases.length > 0) {
+          setAcademicPhases(livePhases);
+        }
+      })
+      .catch(() => {
+        // Keep cached/default academic calendar phases on offline fallback
+      });
     setNow(new Date());
     const intervalId = window.setInterval(() => setNow(new Date()), 15_000);
-    window.addEventListener('dashboard_storage_update', syncPlan);
+    window.addEventListener('dashboard_storage_update', syncStorage);
     return () => {
+      cancelled = true;
       window.clearInterval(intervalId);
-      window.removeEventListener('dashboard_storage_update', syncPlan);
+      window.removeEventListener('dashboard_storage_update', syncStorage);
     };
   }, []);
 
@@ -186,58 +256,74 @@ export function TimetableGrid({ classes, onSaveClass, onDeleteClass }: Timetable
     uniqueSubjectsMap.get(key)!.push(c);
   });
   const uniqueSubjectList = Array.from(uniqueSubjectsMap.entries());
+  const studyWeek = now ? getCurrentStudyWeekInfo(now, academicPhases) : null;
+  const studyWeekStyle = studyWeek ? getStudyWeekBadgeStyles(studyWeek.kind) : null;
 
   return (
-    <div className="space-y-8 max-w-6xl mx-auto">
+    <div className="space-y-8 max-w-6xl mx-auto min-w-0">
       {/* Schedule Document Canvas (Styled after Image 2) */}
-      <div className="rounded-3xl bg-card border border-border p-6 sm:p-10 shadow-card">
+      <div className="rounded-3xl bg-card border border-border p-4 sm:p-6 lg:p-10 shadow-card min-w-0">
         {/* Top Header Row matching Image 2 */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 pb-8 border-b border-border/80">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5 lg:gap-6 pb-6 lg:pb-8 border-b border-border/80 min-w-0">
           {/* Left: Official UniKL Logo & Crest in High-Contrast Container */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center justify-center lg:justify-start shrink-0 min-w-0">
             <div className="bg-white px-3.5 py-1.5 rounded-2xl shadow-xs border border-white/30 flex items-center">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src="/unikl-logo-transparent.png"
                 alt="Universiti Kuala Lumpur"
-                className="h-10 w-auto max-h-10 object-contain"
+                className="h-9 sm:h-10 w-auto max-h-10 object-contain"
               />
             </div>
           </div>
 
           {/* Center: My Weekly Schedule Title in Serif */}
-          <div className="text-center md:flex-1">
-            <h1 className="font-serif-title text-3xl sm:text-4xl lg:text-5xl font-bold text-fg tracking-tight">
+          <div className="text-center lg:flex-1 min-w-0">
+            <h1 className="font-serif-title text-2xl sm:text-3xl lg:text-4xl xl:text-5xl font-bold text-fg tracking-tight break-words">
               My Weekly Schedule
             </h1>
-            <div className="flex items-center justify-center gap-3 mt-1.5">
-              <span className="h-px w-10 bg-accent/60" />
-              <p className="text-xs sm:text-sm font-bold tracking-widest uppercase text-accent">
+            <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3 mt-1.5">
+              <span className="h-px w-6 sm:w-10 bg-accent/60 shrink-0" />
+              <p className="text-[11px] sm:text-sm font-bold tracking-widest uppercase text-accent whitespace-nowrap">
                 SEMESTER 4 • 2026
               </p>
-              <span className="h-px w-10 bg-accent/60" />
+              <span className="h-px w-6 sm:w-10 bg-accent/60 shrink-0" />
             </div>
-            <p className="font-serif-title italic text-sm text-muted mt-1">
+            {studyWeek && studyWeekStyle && (
+              <div className="flex flex-wrap items-center justify-center gap-2 mt-2">
+                <span
+                  className={`inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-extrabold px-2.5 sm:px-3 py-1 rounded-full border whitespace-nowrap ${studyWeekStyle.pill}`}
+                  title={`${studyWeek.activity} • ${studyWeek.sessionTitle}`}
+                >
+                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${studyWeekStyle.dot}`} />
+                  <span>{studyWeek.badgeLabel}</span>
+                  {studyWeek.sessionShortLabel && (
+                    <span className="font-semibold opacity-80">• {studyWeek.sessionShortLabel}</span>
+                  )}
+                </span>
+              </div>
+            )}
+            <p className="font-serif-title italic text-xs sm:text-sm text-muted mt-1.5">
               Same Goals. A Brighter You.
             </p>
           </div>
 
           {/* Right: Slogan & Add Button */}
-          <div className="flex flex-col items-end gap-3">
-            <div className="text-right hidden sm:block">
-              <p className="text-[11px] font-black tracking-widest text-muted uppercase">
+          <div className="flex flex-col items-center lg:items-end gap-2.5 shrink-0 min-w-0 w-full lg:w-auto">
+            <div className="text-right hidden lg:block">
+              <p className="text-[11px] font-black tracking-widest text-muted uppercase whitespace-nowrap">
                 STUDY • BELONG • ACHIEVE
               </p>
               <div className="h-0.5 w-12 bg-fg/40 ml-auto mt-1" />
             </div>
 
-            <div className="flex flex-wrap items-center justify-end gap-2.5">
+            <div className="flex flex-wrap items-center justify-center lg:justify-end gap-2 min-w-0 w-full lg:w-auto">
               <button
                 type="button"
                 onClick={() => setStudyPlanModalOpen(true)}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-sm bg-bg hover:bg-card-hover text-fg border border-border transition-all"
+                className="inline-flex items-center justify-center gap-1.5 sm:gap-2 px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl font-bold text-xs sm:text-sm bg-bg hover:bg-card-hover text-fg border border-border transition-all whitespace-nowrap"
               >
-                <FileText size={16} className="text-accent" />
+                <FileText size={15} className="text-accent shrink-0" />
                 <span>Study Plan PDF</span>
                 {studyPlan && (
                   <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-bold bg-accent/15 text-accent">
@@ -248,9 +334,9 @@ export function TimetableGrid({ classes, onSaveClass, onDeleteClass }: Timetable
 
               <button
                 onClick={handleOpenAdd}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-sm bg-accent text-accent-fg hover:opacity-90 shadow-glow transition-all"
+                className="inline-flex items-center justify-center gap-1.5 sm:gap-2 px-4 sm:px-5 py-2 sm:py-2.5 rounded-xl font-bold text-xs sm:text-sm bg-accent text-accent-fg hover:opacity-90 shadow-glow transition-all whitespace-nowrap"
               >
-                <Plus size={18} />
+                <Plus size={16} className="shrink-0" />
                 <span>Add Class</span>
               </button>
             </div>
@@ -293,42 +379,42 @@ export function TimetableGrid({ classes, onSaveClass, onDeleteClass }: Timetable
         )}
 
         {/* View Mode Switcher (Allows Seamless Switching on iPad / Phone / Desktop) */}
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mt-6 pt-1">
-          <div className="flex items-center gap-1.5 p-1 rounded-2xl bg-bg border border-border shadow-xs">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap items-start sm:items-center justify-between gap-3 mt-6 pt-1 min-w-0">
+          <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-2xl bg-bg border border-border shadow-xs max-w-full">
             <button
               onClick={() => setViewMode('daily')}
-              className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center gap-2 ${
+              className={`px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center gap-1.5 sm:gap-2 whitespace-nowrap ${
                 viewMode === 'daily'
                   ? 'bg-accent text-accent-fg shadow-glow'
                   : 'text-muted hover:text-fg'
               }`}
             >
-              <Calendar size={15} />
+              <Calendar size={14} className="shrink-0" />
               <span>Daily Card View</span>
             </button>
             <button
               onClick={() => setViewMode('matrix')}
-              className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center gap-2 ${
+              className={`px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center gap-1.5 sm:gap-2 whitespace-nowrap ${
                 viewMode === 'matrix'
                   ? 'bg-accent text-accent-fg shadow-glow'
                   : 'text-muted hover:text-fg'
               }`}
             >
-              <Layers size={15} />
+              <Layers size={14} className="shrink-0" />
               <span>Full Weekly Matrix</span>
             </button>
           </div>
 
-          <div className="text-xs text-muted font-medium flex items-center gap-2">
-            <Sparkles size={14} className="text-accent" />
+          <div className="text-xs text-muted font-medium flex items-center gap-2 min-w-0">
+            <Sparkles size={14} className="text-accent shrink-0" />
             <span>Click any class card or cell to edit</span>
           </div>
         </div>
 
         {/* 1. Daily Card View */}
         {viewMode === 'daily' && (
-          <div className="mt-6">
-            <div className="grid grid-cols-5 gap-1.5 p-1.5 rounded-2xl bg-bg border border-border mb-5 w-full">
+          <div className="mt-6 min-w-0">
+            <div className="grid grid-cols-5 gap-1 sm:gap-1.5 p-1 sm:p-1.5 rounded-2xl bg-bg border border-border mb-5 w-full min-w-0">
               {DAYS.map((dayName, idx) => {
                 const count = classes.filter((c) => c.day === idx).length;
                 const isSelected = selectedMobileDay === idx;
@@ -336,14 +422,14 @@ export function TimetableGrid({ classes, onSaveClass, onDeleteClass }: Timetable
                   <button
                     key={dayName}
                     onClick={() => setSelectedMobileDay(idx)}
-                    className={`py-2 px-1 sm:px-3 rounded-xl text-xs font-bold text-center transition-all flex flex-col items-center gap-0.5 sm:gap-1 ${
+                    className={`min-w-0 py-2 px-1 sm:px-3 rounded-xl text-xs font-bold text-center transition-all flex flex-col items-center gap-0.5 sm:gap-1 ${
                       isSelected
                         ? 'bg-accent text-accent-fg shadow-glow'
                         : 'text-muted hover:text-fg'
                     }`}
                   >
-                    <span className="text-xs sm:text-sm">{dayName.slice(0, 3)}</span>
-                    <span className="text-[10px] sm:text-[11px] opacity-80">{count} slots</span>
+                    <span className="text-[11px] sm:text-sm">{dayName.slice(0, 3)}</span>
+                    <span className="text-[10px] sm:text-[11px] opacity-80 whitespace-nowrap">{count} slots</span>
                   </button>
                 );
               })}
@@ -384,8 +470,8 @@ export function TimetableGrid({ classes, onSaveClass, onDeleteClass }: Timetable
                         />
                       )}
 
-                      <div className={`flex items-start justify-between gap-2 ${timing.isLive ? 'pl-2' : ''}`}>
-                        <div className="min-w-0">
+                      <div className={`flex flex-col sm:flex-row sm:items-start justify-between gap-2 min-w-0 ${timing.isLive ? 'pl-2' : ''}`}>
+                        <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className="font-mono font-black text-base tracking-wide">
                               {c.code || 'SUBJ'}
@@ -417,33 +503,33 @@ export function TimetableGrid({ classes, onSaveClass, onDeleteClass }: Timetable
                               </span>
                             )}
                           </div>
-                          <h4 className="font-bold text-base mt-1 leading-snug">
+                          <h4 className="font-bold text-base mt-1 leading-snug break-words">
                             {c.subject}
                           </h4>
                         </div>
 
                         <div
-                          className="flex items-center gap-1 text-xs font-bold px-2.5 py-1 rounded-lg shadow-sm shrink-0"
+                          className="flex items-center gap-1 text-xs font-bold px-2.5 py-1 rounded-lg shadow-sm shrink-0 self-start whitespace-nowrap"
                           style={{ backgroundColor: cardTheme.chipBg }}
                         >
-                          <Clock size={13} />
+                          <Clock size={13} className="shrink-0" />
                           <span>{formatTimeRange12h(c.startTime, c.endTime)}</span>
                         </div>
                       </div>
 
                       <div
-                        className="mt-4 pt-3 border-t flex flex-wrap items-center justify-between gap-3 text-xs font-semibold"
+                        className="mt-4 pt-3 border-t flex flex-wrap items-center justify-between gap-2.5 text-xs font-semibold min-w-0"
                         style={{ borderColor: cardTheme.borderColor, color: cardTheme.mutedColor }}
                       >
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-start gap-1.5 min-w-0">
                           {c.isOnline ? (
                             <>
                               <Globe
                                 size={14}
-                                className={cardTheme.isLightBg ? 'text-blue-700' : 'text-sky-200'}
+                                className={`shrink-0 mt-0.5 ${cardTheme.isLightBg ? 'text-blue-700' : 'text-sky-200'}`}
                               />
                               <span
-                                className={`font-bold ${
+                                className={`font-bold break-words min-w-0 ${
                                   cardTheme.isLightBg ? 'text-blue-900' : 'text-sky-100'
                                 }`}
                               >
@@ -452,8 +538,8 @@ export function TimetableGrid({ classes, onSaveClass, onDeleteClass }: Timetable
                             </>
                           ) : (
                             <>
-                              <MapPin size={14} />
-                              <span>
+                              <MapPin size={14} className="shrink-0 mt-0.5" />
+                              <span className="break-words min-w-0">
                                 {c.room} •{' '}
                                 <strong className={cardTheme.isLightBg ? 'text-emerald-800' : 'text-emerald-200'}>
                                   F2F
@@ -464,9 +550,9 @@ export function TimetableGrid({ classes, onSaveClass, onDeleteClass }: Timetable
                         </div>
 
                         {c.lecturer && (
-                          <div className="flex items-center gap-1">
-                            <User size={13} />
-                            <span>{c.lecturer}</span>
+                          <div className="flex items-start gap-1 min-w-0">
+                            <User size={13} className="shrink-0 mt-0.5" />
+                            <span className="break-words min-w-0">{c.lecturer}</span>
                           </div>
                         )}
                       </div>
@@ -730,34 +816,34 @@ export function TimetableGrid({ classes, onSaveClass, onDeleteClass }: Timetable
                     </div>
                   </div>
 
-                  <h4 className="font-bold text-sm mt-2 leading-snug">
+                  <h4 className="font-bold text-sm mt-2 leading-snug break-words">
                     {primary.subject}
                   </h4>
 
-                  <div className="mt-3 space-y-1.5 text-xs" style={{ color: cardTheme.mutedColor }}>
+                  <div className="mt-3 space-y-1.5 text-xs min-w-0" style={{ color: cardTheme.mutedColor }}>
                     {subClasses.map((session) => (
                       <div
                         key={session.id}
-                        className="p-2 rounded-lg"
+                        className="p-2 rounded-lg min-w-0"
                         style={{ backgroundColor: cardTheme.chipBg }}
                       >
-                        <div className="font-bold" style={{ color: cardTheme.textColor }}>
+                        <div className="font-bold break-words" style={{ color: cardTheme.textColor }}>
                           {session.classType || 'Session'}: {DAYS[session.day]}, {formatTimeRange12h(session.startTime, session.endTime)}
                         </div>
-                        <div className="text-[11px] flex items-center gap-1 mt-0.5">
+                        <div className="text-[11px] flex items-start gap-1 mt-0.5 min-w-0">
                           {session.isOnline ? (
-                            <Globe size={11} className={cardTheme.isLightBg ? 'text-blue-700' : 'text-sky-200'} />
+                            <Globe size={11} className={`shrink-0 mt-0.5 ${cardTheme.isLightBg ? 'text-blue-700' : 'text-sky-200'}`} />
                           ) : (
-                            <MapPin size={11} />
+                            <MapPin size={11} className="shrink-0 mt-0.5" />
                           )}
-                          <span>Location: {session.room} {session.isOnline ? '(Online)' : '(F2F)'}</span>
+                          <span className="break-words min-w-0">Location: {session.room} {session.isOnline ? '(Online)' : '(F2F)'}</span>
                         </div>
                       </div>
                     ))}
 
-                    <div className="pt-2 text-[11px] flex items-center gap-1">
-                      <User size={12} />
-                      <span>Lecturer: <strong style={{ color: cardTheme.textColor }}>{uniqueLecturers || 'Not specified'}</strong></span>
+                    <div className="pt-2 text-[11px] flex items-start gap-1 min-w-0">
+                      <User size={12} className="shrink-0 mt-0.5" />
+                      <span className="break-words min-w-0">Lecturer: <strong style={{ color: cardTheme.textColor }}>{uniqueLecturers || 'Not specified'}</strong></span>
                     </div>
                   </div>
                 </div>
