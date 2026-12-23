@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { buildMonthGrid } from '@/lib/calendarHelper';
 import type { AcademicCalendarPhase } from '@/lib/academicCalendar';
+import type { MalaysiaHoliday } from '@/lib/malaysiaHolidays';
 
 const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'] as const;
 
@@ -31,6 +32,7 @@ interface CalendarGridProps {
   markedDates: Set<string>;
   dateDotColors?: Map<string, string>;
   academicPhaseDates?: Map<string, AcademicCalendarPhase>;
+  holidayDates?: Map<string, MalaysiaHoliday[]>;
   direction: number;
   onPrevMonth: () => void;
   onNextMonth: () => void;
@@ -46,6 +48,7 @@ export function CalendarGrid({
   markedDates,
   dateDotColors,
   academicPhaseDates,
+  holidayDates,
   direction,
   onPrevMonth,
   onNextMonth,
@@ -130,29 +133,51 @@ export function CalendarGrid({
               const isMarked = markedDates.has(cell.date);
               const dotColor = dateDotColors?.get(cell.date);
               const academicPhase = cell.inMonth ? academicPhaseDates?.get(cell.date) : undefined;
+              const holidays = cell.inMonth ? holidayDates?.get(cell.date) : undefined;
+              const hasHoliday = Boolean(holidays && holidays.length > 0);
+              const holidayNames = hasHoliday
+                ? holidays!.map((h) => h.name).join(' / ')
+                : '';
+
+              const labelParts = [cell.date];
+              if (holidayNames) labelParts.push(`Public Holiday: ${holidayNames}`);
+              if (academicPhase) labelParts.push(academicPhase.activity);
 
               return (
                 <button
                   key={cell.date}
                   type="button"
                   onClick={() => onSelectDate(cell.date)}
-                  aria-label={
-                    academicPhase
-                      ? `${cell.date} — ${academicPhase.activity}`
-                      : cell.date
-                  }
+                  aria-label={labelParts.join(' — ')}
                   aria-pressed={isSelected}
-                  title={academicPhase ? `${academicPhase.sessionShortLabel}: ${academicPhase.activity}` : undefined}
+                  title={
+                    [
+                      holidayNames ? `Public Holiday: ${holidayNames}` : '',
+                      academicPhase
+                        ? `${academicPhase.sessionShortLabel}: ${academicPhase.activity}`
+                        : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' • ') || undefined
+                  }
                   className={`relative h-10 sm:h-11 rounded-2xl flex flex-col items-center justify-center text-xs sm:text-sm transition-colors cursor-pointer select-none overflow-hidden ${
                     isSelected
                       ? 'bg-accent text-accent-fg font-black shadow-sm'
                       : cell.isToday
                       ? 'bg-accent/10 text-accent font-black ring-2 ring-accent/70'
+                      : hasHoliday
+                      ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 font-extrabold hover:bg-rose-500/20'
                       : cell.inMonth
                       ? 'text-fg font-semibold hover:bg-card-hover'
                       : 'text-muted/45 font-medium hover:bg-card-hover/60'
                   }`}
                 >
+                  {hasHoliday && !isSelected && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-rose-500"
+                    />
+                  )}
                   <span className="leading-none tabular-nums">{cell.day}</span>
                   {isMarked && (
                     <span

@@ -2,10 +2,13 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  CalendarPlus,
   CalendarRange,
+  Check,
   CheckCircle2,
   Download,
   ExternalLink,
+  Flag,
   GraduationCap,
   Smartphone,
   X,
@@ -28,6 +31,16 @@ import {
   getMarkedDates,
 } from '@/lib/calendarHelper';
 import {
+  MALAYSIA_HOLIDAY_COLOR,
+  MalaysiaHoliday,
+  MalaysiaHolidayRegion,
+  buildHolidayCalendarEvent,
+  getHolidayScopeLabel,
+  getMalaysiaHolidayDatesInMonth,
+  getMalaysiaHolidaysForDate,
+  normalizeHolidayRegion,
+} from '@/lib/malaysiaHolidays';
+import {
   DEFAULT_CALENDAR_EVENTS,
   DEFAULT_EXAMS,
   DEFAULT_TASKS,
@@ -47,6 +60,7 @@ import { AgendaList } from '@/components/Calendar/AgendaList';
 import { AddEventModal } from '@/components/Calendar/AddEventModal';
 import { PhoneCalendarSyncModal } from '@/components/Calendar/PhoneCalendarSyncModal';
 import { AcademicCalendarPanel } from '@/components/Calendar/AcademicCalendarPanel';
+import { MalaysiaHolidaysPanel } from '@/components/Calendar/MalaysiaHolidaysPanel';
 import {
   downloadSingleItemIcs,
   getGoogleCalendarItemUrl,
@@ -60,6 +74,7 @@ const LEGEND_ITEMS = [
   { label: 'Other', color: CALENDAR_TYPE_COLORS.Other },
   { label: 'Task', color: CALENDAR_TYPE_COLORS.Task },
   { label: 'Exam', color: CALENDAR_TYPE_COLORS.Exam },
+  { label: 'Public Holiday', color: MALAYSIA_HOLIDAY_COLOR },
 ] as const;
 
 const ACADEMIC_OVERLAY_STORAGE_KEY = 'unikl_show_academic_calendar_2027';
@@ -74,6 +89,8 @@ export default function CalendarPage() {
   const [direction, setDirection] = useState(1);
   const [selectedDate, setSelectedDate] = useState(todayStr);
   const [showAcademicOverlay, setShowAcademicOverlay] = useState(true);
+  const [showMyHolidays, setShowMyHolidays] = useState(true);
+  const [holidayRegion, setHolidayRegion] = useState<MalaysiaHolidayRegion>('kuala-lumpur');
 
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [tasks, setTasks] = useState<TaskItem[]>([]);
@@ -95,7 +112,24 @@ export default function CalendarPage() {
     } catch {
       // Ignore storage failures
     }
+    setShowMyHolidays(storage.get<boolean>(STORAGE_KEYS.SHOW_MY_HOLIDAYS, true) !== false);
+    setHolidayRegion(
+      normalizeHolidayRegion(storage.get<string>(STORAGE_KEYS.HOLIDAY_REGION, 'kuala-lumpur'))
+    );
   }, []);
+
+  const toggleMyHolidays = () => {
+    setShowMyHolidays((prev) => {
+      const next = !prev;
+      storage.set(STORAGE_KEYS.SHOW_MY_HOLIDAYS, next);
+      return next;
+    });
+  };
+
+  const handleChangeHolidayRegion = (region: MalaysiaHolidayRegion) => {
+    setHolidayRegion(region);
+    storage.set(STORAGE_KEYS.HOLIDAY_REGION, region);
+  };
 
   const toggleAcademicOverlay = () => {
     setShowAcademicOverlay((prev) => {
@@ -192,6 +226,38 @@ export default function CalendarPage() {
     () => (showAcademicOverlay ? getAcademicPhasesForDate(selectedDate, academicPhases) : []),
     [showAcademicOverlay, selectedDate, academicPhases]
   );
+
+  const holidayDates = useMemo(
+    () =>
+      showMyHolidays
+        ? getMalaysiaHolidayDatesInMonth(viewYear, viewMonth, holidayRegion)
+        : undefined,
+    [showMyHolidays, viewYear, viewMonth, holidayRegion]
+  );
+
+  const selectedHolidays = useMemo(
+    () => (showMyHolidays ? getMalaysiaHolidaysForDate(selectedDate, holidayRegion) : []),
+    [showMyHolidays, selectedDate, holidayRegion]
+  );
+
+  const addedHolidayIds = useMemo(
+    () => new Set(events.filter((e) => e.id.startsWith('my-hol-')).map((e) => e.id)),
+    [events]
+  );
+
+  const handleAddHolidayToCalendar = (holiday: MalaysiaHoliday) => {
+    const newEvent = buildHolidayCalendarEvent(holiday, new Date().toISOString());
+    const exists = events.some((e) => e.id === newEvent.id);
+    if (exists) return;
+    const next = [newEvent, ...events];
+    setEvents(next);
+    storage.set(STORAGE_KEYS.CALENDAR_EVENTS, next);
+    void syncRecordUpsert('calendar_events', newEvent, user?.id);
+    setImportNotice(
+      `Added "${holiday.name}" to your calendar${user ? ' & phone sync feed' : ''}.`
+    );
+    setTimeout(() => setImportNotice(null), 3500);
+  };
 
   const handlePrevMonth = () => {
     setDirection(-1);
@@ -318,6 +384,20 @@ export default function CalendarPage() {
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
+            onClick={toggleMyHolidays}
+            aria-pressed={showMyHolidays}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl border text-xs sm:text-sm font-bold transition-colors cursor-pointer ${
+              showMyHolidays
+                ? 'bg-rose-500/15 border-rose-500/40 text-rose-600 dark:text-rose-400'
+                : 'bg-card border-border text-muted hover:text-fg'
+            }`}
+          >
+            <Flag size={16} />
+            <span>MY Holidays</span>
+          </button>
+
+          <button
+            type="button"
             onClick={toggleAcademicOverlay}
             aria-pressed={showAcademicOverlay}
             className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl border text-xs sm:text-sm font-bold transition-colors cursor-pointer ${
@@ -416,6 +496,7 @@ export default function CalendarPage() {
             markedDates={markedDates}
             dateDotColors={dateDotColors}
             academicPhaseDates={academicPhaseDates}
+            holidayDates={holidayDates}
             direction={direction}
             onPrevMonth={handlePrevMonth}
             onNextMonth={handleNextMonth}
@@ -438,6 +519,61 @@ export default function CalendarPage() {
         </div>
 
         <div className="lg:col-span-7 min-w-0 space-y-3">
+          {selectedHolidays.length > 0 && (
+            <div className="rounded-2xl bg-rose-500/10 border border-rose-500/30 px-4 py-3 space-y-2">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400 flex items-center gap-1.5">
+                <Flag size={12} />
+                <span>Malaysian Public Holiday</span>
+              </p>
+              <div className="space-y-2">
+                {selectedHolidays.map((holiday) => {
+                  const isAdded = addedHolidayIds.has(`my-hol-${holiday.id}`);
+                  return (
+                    <div
+                      key={holiday.id}
+                      className="flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs sm:text-sm font-black text-fg break-words">
+                          {holiday.name}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted">
+                          <span>{holiday.bmName}</span>
+                          <span>•</span>
+                          <span>{getHolidayScopeLabel(holiday)}</span>
+                          {holiday.isReplacement && (
+                            <span className="px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-[10px] font-bold">
+                              Replacement
+                            </span>
+                          )}
+                          {holiday.isTentative && (
+                            <span className="px-1.5 py-0.5 rounded-md bg-card border border-border text-muted text-[10px] font-semibold">
+                              Subject to change
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleAddHolidayToCalendar(holiday)}
+                        disabled={isAdded}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors shrink-0 whitespace-nowrap ${
+                          isAdded
+                            ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-600 dark:text-emerald-300 cursor-default'
+                            : 'bg-card border-rose-500/35 text-fg hover:border-rose-500/60 cursor-pointer'
+                        }`}
+                      >
+                        {isAdded ? <Check size={13} /> : <CalendarPlus size={13} />}
+                        <span>{isAdded ? 'Added' : 'Add to My Calendar'}</span>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {selectedAcademicPhases.length > 0 && (
             <div className="rounded-2xl bg-card border border-border px-4 py-3 space-y-1.5">
               <p className="text-[10px] font-bold uppercase tracking-wider text-muted">
@@ -482,6 +618,15 @@ export default function CalendarPage() {
         existingEvents={events}
         onJumpToDate={handleSelectDate}
         onImportSessionMilestones={handleImportSessionMilestones}
+      />
+
+      <MalaysiaHolidaysPanel
+        region={holidayRegion}
+        todayStr={todayStr}
+        addedHolidayIds={addedHolidayIds}
+        onChangeRegion={handleChangeHolidayRegion}
+        onJumpToDate={handleSelectDate}
+        onAddHolidayToCalendar={handleAddHolidayToCalendar}
       />
 
       <AddEventModal

@@ -2,10 +2,17 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Clock, MapPin, User, ChevronRight, PlusCircle, CheckCircle2, Globe, Video, ExternalLink } from 'lucide-react';
+import { Clock, MapPin, User, ChevronRight, PlusCircle, CheckCircle2, Globe, Video, ExternalLink, Flag } from 'lucide-react';
 import { DEFAULT_TIMETABLE, storage, STORAGE_KEYS } from '@/lib/storage';
 import { AcademicCalendarPhase, getAllAcademicPhases, getCurrentStudyWeekInfo, StudyWeekInfo } from '@/lib/academicCalendar';
 import { loadGlobalAcademicCalendarPhases } from '@/lib/cloudSync';
+import { formatLocalDateISO } from '@/lib/calendarHelper';
+import {
+  MalaysiaHolidayRegion,
+  getHolidayScopeLabel,
+  getMalaysiaHolidaysForDate,
+  normalizeHolidayRegion,
+} from '@/lib/malaysiaHolidays';
 import { ClassEntry } from '@/lib/types';
 import { formatTimeRange12h, getClassTimingStatus } from '@/lib/timeUtils';
 import { getWeekdayDateInfo } from '@/lib/dashboardHelper';
@@ -62,6 +69,8 @@ export function TodaySchedule() {
   const [selectedDay, setSelectedDay] = useState<number>(0);
   const [isRealToday, setIsRealToday] = useState(true);
   const [now, setNow] = useState<Date | null>(null);
+  const [holidayRegion, setHolidayRegion] = useState<MalaysiaHolidayRegion>('kuala-lumpur');
+  const [showMyHolidays, setShowMyHolidays] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
@@ -74,9 +83,17 @@ export function TodaySchedule() {
       return cached.length > 0 ? cached : getAllAcademicPhases();
     };
 
+    const readHolidayPrefs = () => {
+      setShowMyHolidays(storage.get<boolean>(STORAGE_KEYS.SHOW_MY_HOLIDAYS, true) !== false);
+      setHolidayRegion(
+        normalizeHolidayRegion(storage.get<string>(STORAGE_KEYS.HOLIDAY_REGION, 'kuala-lumpur'))
+      );
+    };
+
     const data = storage.get<ClassEntry[]>(STORAGE_KEYS.TIMETABLE, DEFAULT_TIMETABLE);
     setClasses(data);
     setAcademicPhases(readCachedPhases());
+    readHolidayPrefs();
 
     loadGlobalAcademicCalendarPhases()
       .then((livePhases) => {
@@ -109,6 +126,7 @@ export function TodaySchedule() {
     const handleUpdate = () => {
       setClasses(storage.get<ClassEntry[]>(STORAGE_KEYS.TIMETABLE, DEFAULT_TIMETABLE));
       setAcademicPhases(readCachedPhases());
+      readHolidayPrefs();
     };
     window.addEventListener('dashboard_storage_update', handleUpdate);
     return () => {
@@ -127,6 +145,20 @@ export function TodaySchedule() {
   const selectedDateInfo = getWeekdayDateInfo(selectedDay, now);
   const studyWeek = now ? getCurrentStudyWeekInfo(now, academicPhases) : null;
   const studyWeekStyle = studyWeek ? getStudyWeekBadgeStyles(studyWeek.kind) : null;
+
+  const getWeekdayIso = (weekdayIdx: number): string | null => {
+    if (!now) return null;
+    const jsDay = now.getDay();
+    const mondayOffset = jsDay === 0 ? -6 : 1 - jsDay;
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + mondayOffset + weekdayIdx);
+    return formatLocalDateISO(d);
+  };
+
+  const selectedDateIso = getWeekdayIso(selectedDay);
+  const selectedDayHolidays =
+    showMyHolidays && selectedDateIso
+      ? getMalaysiaHolidaysForDate(selectedDateIso, holidayRegion)
+      : [];
 
   return (
     <div className="rounded-3xl bg-card border border-border p-4 sm:p-6 lg:p-7 shadow-card min-w-0">
@@ -166,6 +198,11 @@ export function TodaySchedule() {
             const count = classes.filter((c) => c.day === idx).length;
             const isSelected = selectedDay === idx;
             const dateInfo = getWeekdayDateInfo(idx, now);
+            const weekdayIso = getWeekdayIso(idx);
+            const isHoliday =
+              showMyHolidays &&
+              weekdayIso !== null &&
+              getMalaysiaHolidaysForDate(weekdayIso, holidayRegion).length > 0;
             return (
               <button
                 key={dayName}
@@ -193,7 +230,13 @@ export function TodaySchedule() {
                     {count}
                   </span>
                 )}
-                {dateInfo.isToday && !isSelected && (
+                {!isSelected && isHoliday && (
+                  <span
+                    className="w-1.5 h-1.5 rounded-full bg-rose-500 absolute top-1 right-1"
+                    title="Public Holiday"
+                  />
+                )}
+                {dateInfo.isToday && !isSelected && !isHoliday && (
                   <span
                     className="w-1.5 h-1.5 rounded-full bg-accent absolute top-1 right-1"
                     title="Today"
@@ -204,6 +247,26 @@ export function TodaySchedule() {
           })}
         </div>
       </div>
+
+      {selectedDayHolidays.length > 0 && (
+        <div className="mt-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <Flag size={14} className="text-rose-500 shrink-0" />
+            <span className="text-xs font-black text-rose-600 dark:text-rose-400">
+              Public Holiday:
+            </span>
+            <span className="text-xs sm:text-sm font-bold text-fg break-words">
+              {selectedDayHolidays.map((h) => h.name).join(' / ')}
+            </span>
+            <span className="text-[11px] text-muted hidden sm:inline">
+              ({selectedDayHolidays.map((h) => h.bmName).join(' / ')})
+            </span>
+          </div>
+          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-card border border-rose-500/30 text-rose-600 dark:text-rose-400 shrink-0 whitespace-nowrap">
+            {getHolidayScopeLabel(selectedDayHolidays[0])}
+          </span>
+        </div>
+      )}
 
       {/* Class List */}
       <div className="mt-6 space-y-3.5">

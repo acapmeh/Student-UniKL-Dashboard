@@ -23,6 +23,8 @@ export const STORAGE_KEYS = {
   EXAMS: `${PREFIX}exams`,
   CALENDAR_EVENTS: `${PREFIX}calendar_events`,
   ACADEMIC_CALENDAR: `${PREFIX}academic_calendar`,
+  HOLIDAY_REGION: `${PREFIX}holiday_region`,
+  SHOW_MY_HOLIDAYS: `${PREFIX}show_my_holidays`,
   POMODORO_SETTINGS: `${PREFIX}pomodoro_settings`,
   POMODORO_STATE: `${PREFIX}pomodoro_state`,
   POMODORO_STATS: `${PREFIX}pomodoro_stats`,
