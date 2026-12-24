@@ -91,6 +91,62 @@ export function buildMonthGrid(
   return cells;
 }
 
+function parseYmdUtcMs(dateStr: string): number {
+  const [y, m, d] = dateStr.split('-').map((n) => parseInt(n, 10));
+  return Date.UTC(y, m - 1, d);
+}
+
+/**
+ * Expands a single-day or multi-day event date range into inclusive YYYY-MM-DD strings
+ * (capped safely at 366 days). Returns `[startDate]` if `endDate` is omitted or invalid.
+ */
+export function expandEventDateRange(startDate: string, endDate?: string): string[] {
+  if (!isValidYYYYMMDD(startDate)) return [];
+  if (!endDate || !isValidYYYYMMDD(endDate) || endDate <= startDate) {
+    return [startDate];
+  }
+
+  const startMs = parseYmdUtcMs(startDate);
+  const endMs = parseYmdUtcMs(endDate);
+  const dayMs = 24 * 60 * 60 * 1000;
+  const totalDays = Math.min(366, Math.round((endMs - startMs) / dayMs) + 1);
+  const dates: string[] = [];
+
+  for (let i = 0; i < totalDays; i++) {
+    const dt = new Date(startMs + i * dayMs);
+    const y = dt.getUTCFullYear();
+    const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+    const day = String(dt.getUTCDate()).padStart(2, '0');
+    dates.push(`${y}-${m}-${day}`);
+  }
+  return dates;
+}
+
+/**
+ * Returns `{ dayNumber, totalDays }` (1-indexed) if `date` falls inside a multi-day
+ * event (`endDate > date`); otherwise returns `null`.
+ */
+export function getMultiDaySpanInfo(
+  date: string,
+  event: Pick<CalendarEvent, 'date' | 'endDate'>
+): { dayNumber: number; totalDays: number } | null {
+  if (!isValidYYYYMMDD(date) || !isValidYYYYMMDD(event.date)) return null;
+  if (!event.endDate || !isValidYYYYMMDD(event.endDate) || event.endDate <= event.date) {
+    return null;
+  }
+  if (date < event.date || date > event.endDate) return null;
+
+  const dayMs = 24 * 60 * 60 * 1000;
+  const startMs = parseYmdUtcMs(event.date);
+  const endMs = parseYmdUtcMs(event.endDate);
+  const currMs = parseYmdUtcMs(date);
+
+  return {
+    dayNumber: Math.round((currMs - startMs) / dayMs) + 1,
+    totalDays: Math.round((endMs - startMs) / dayMs) + 1,
+  };
+}
+
 /**
  * Formats an event's time label ("All day" or 12-hour range).
  */
@@ -116,12 +172,21 @@ export function getAgendaForDate(
   const items: AgendaItem[] = [];
 
   for (const event of events) {
-    if (event.date !== date) continue;
+    const effectiveEnd =
+      event.endDate && isValidYYYYMMDD(event.endDate) && event.endDate >= event.date
+        ? event.endDate
+        : event.date;
+    if (date < event.date || date > effectiveEnd) continue;
+
+    const span = getMultiDaySpanInfo(date, event);
     const timeLabel = formatEventTimeLabel(event);
     const locationPart = event.location?.trim();
-    const subtitle = locationPart
+    const baseSubtitle = locationPart
       ? `${timeLabel} • ${locationPart}`
       : `${timeLabel} • ${event.type}`;
+    const subtitle = span
+      ? `Day ${span.dayNumber} of ${span.totalDays} • ${baseSubtitle}`
+      : baseSubtitle;
     const sortKey = event.allDay
       ? `0-00:00-${event.title.toLowerCase()}`
       : `1-${normalizeSortTime(event.startTime)}-${event.title.toLowerCase()}`;
@@ -196,7 +261,9 @@ export function getMarkedDates(
 ): Set<string> {
   const dates = new Set<string>();
   for (const event of events) {
-    if (event.date) dates.add(event.date);
+    for (const d of expandEventDateRange(event.date, event.endDate)) {
+      dates.add(d);
+    }
   }
   for (const task of tasks) {
     if (task.status !== 'Submitted' && task.dueDate) dates.add(task.dueDate);
@@ -218,7 +285,15 @@ export function validateCalendarEvent(e: Partial<CalendarEvent>): string[] {
   }
 
   if (!isValidYYYYMMDD(e.date)) {
-    errors.push('Valid date (YYYY-MM-DD) is required.');
+    errors.push('Valid date start (YYYY-MM-DD) is required.');
+  }
+
+  if (e.endDate) {
+    if (!isValidYYYYMMDD(e.endDate)) {
+      errors.push('Valid date end (YYYY-MM-DD) is required.');
+    } else if (e.date && isValidYYYYMMDD(e.date) && e.endDate < e.date) {
+      errors.push('Date end must be on or after Date start.');
+    }
   }
 
   if (!e.allDay) {

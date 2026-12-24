@@ -4,7 +4,11 @@ import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { CALENDAR_TYPE_COLORS, validateCalendarEvent } from '@/lib/calendarHelper';
+import {
+  CALENDAR_TYPE_COLORS,
+  expandEventDateRange,
+  validateCalendarEvent,
+} from '@/lib/calendarHelper';
 import type { CalendarEvent, CalendarEventType } from '@/lib/types';
 
 const EVENT_TYPES: CalendarEventType[] = [
@@ -35,6 +39,7 @@ export function AddEventModal({
   const [title, setTitle] = useState('');
   const [type, setType] = useState<CalendarEventType>('Event');
   const [date, setDate] = useState(initialDate);
+  const [endDate, setEndDate] = useState(initialDate);
   const [allDay, setAllDay] = useState(true);
   const [startTime, setStartTime] = useState('09:00');
   const [endTime, setEndTime] = useState('10:00');
@@ -63,6 +68,7 @@ export function AddEventModal({
       setTitle(editingEvent.title);
       setType(editingEvent.type);
       setDate(editingEvent.date);
+      setEndDate(editingEvent.endDate || editingEvent.date);
       setAllDay(editingEvent.allDay);
       setStartTime(editingEvent.startTime || '09:00');
       setEndTime(editingEvent.endTime || '10:00');
@@ -72,6 +78,7 @@ export function AddEventModal({
       setTitle('');
       setType('Event');
       setDate(initialDate);
+      setEndDate(initialDate);
       setAllDay(true);
       setStartTime('09:00');
       setEndTime('10:00');
@@ -91,10 +98,12 @@ export function AddEventModal({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const normalizedEndDate = endDate && endDate > date ? endDate : undefined;
     const draft: Partial<CalendarEvent> = {
       title: title.trim(),
       type,
       date,
+      endDate: endDate || undefined,
       allDay,
       startTime: allDay ? undefined : startTime,
       endTime: allDay ? undefined : endTime,
@@ -114,6 +123,7 @@ export function AddEventModal({
       title: draft.title!,
       type,
       date,
+      endDate: normalizedEndDate,
       allDay,
       startTime: allDay ? undefined : startTime,
       endTime: allDay ? undefined : endTime,
@@ -238,23 +248,59 @@ export function AddEventModal({
                 </div>
               </div>
 
-              {/* Date + All-day toggle */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="cal-event-date"
-                    className="block text-xs font-bold text-fg"
-                  >
-                    Date
-                  </label>
-                  <input
-                    id="cal-event-date"
-                    type="date"
-                    value={date}
-                    onChange={(e) => setDate(e.target.value)}
-                    className="w-full rounded-2xl bg-bg border border-border px-3.5 py-2.5 text-sm text-fg focus:outline-none focus:ring-2 focus:ring-accent/60"
-                    required
-                  />
+              {/* Date start & Date end + All-day toggle */}
+              <div className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="cal-event-date"
+                      className="block text-xs font-bold text-fg"
+                    >
+                      Date start
+                    </label>
+                    <input
+                      id="cal-event-date"
+                      type="date"
+                      value={date}
+                      onChange={(e) => {
+                        const nextStart = e.target.value;
+                        setDate(nextStart);
+                        if (!endDate || endDate === date || endDate < nextStart) {
+                          setEndDate(nextStart);
+                        }
+                      }}
+                      className="w-full rounded-2xl bg-bg border border-border px-3.5 py-2.5 text-sm text-fg focus:outline-none focus:ring-2 focus:ring-accent/60"
+                      required
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label
+                        htmlFor="cal-event-end-date"
+                        className="block text-xs font-bold text-fg"
+                      >
+                        Date end
+                      </label>
+                      {endDate > date && (() => {
+                        const spanDays = expandEventDateRange(date, endDate).length;
+                        return spanDays > 1 ? (
+                          <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-accent/15 border border-accent/35 text-accent leading-none whitespace-nowrap">
+                            {spanDays}-day event
+                          </span>
+                        ) : null;
+                      })()}
+                    </div>
+                    <input
+                      id="cal-event-end-date"
+                      type="date"
+                      min={date}
+                      value={endDate}
+                      onChange={(e) => setEndDate(e.target.value)}
+                      className="w-full rounded-2xl bg-bg border border-border px-3.5 py-2.5 text-sm text-fg focus:outline-none focus:ring-2 focus:ring-accent/60"
+                      required
+                    />
+                  </div>
                 </div>
 
                 <label className="flex items-center justify-between gap-2 rounded-2xl bg-bg border border-border px-3.5 py-2.5 cursor-pointer">

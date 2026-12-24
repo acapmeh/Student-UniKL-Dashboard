@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import {
   CALENDAR_TYPE_COLORS,
   buildMonthGrid,
+  expandEventDateRange,
   getAgendaForDate,
   getMarkedDates,
+  getMultiDaySpanInfo,
   formatEventTimeLabel,
   validateCalendarEvent,
 } from '../.tmp-test/lib/calendarHelper.js';
@@ -242,4 +244,78 @@ test('validateCalendarEvent validates title, date, and timed event start/end ord
     endTime: '14:00',
   });
   assert.equal(equalTimes.length, 1);
+
+  const invalidEndDate = validateCalendarEvent({
+    title: 'Camp',
+    date: '2026-12-24',
+    endDate: '2026-12-22',
+    allDay: true,
+  });
+  assert.equal(invalidEndDate.length, 1);
+  assert.match(invalidEndDate[0], /Date end must be on or after Date start/);
+
+  assert.deepEqual(
+    validateCalendarEvent({
+      title: 'Camp',
+      date: '2026-12-24',
+      endDate: '2026-12-24',
+      allDay: true,
+    }),
+    []
+  );
+  assert.deepEqual(
+    validateCalendarEvent({
+      title: 'Camp',
+      date: '2026-12-24',
+      endDate: '2026-12-26',
+      allDay: true,
+    }),
+    []
+  );
+});
+
+test('multi-day events expand across dates, mark every day on grid, and show Day X of Y in agenda', () => {
+  assert.deepEqual(expandEventDateRange('2026-12-24'), ['2026-12-24']);
+  assert.deepEqual(expandEventDateRange('2026-12-24', '2026-12-22'), ['2026-12-24']);
+  assert.deepEqual(expandEventDateRange('2026-12-24', '2026-12-26'), [
+    '2026-12-24',
+    '2026-12-25',
+    '2026-12-26',
+  ]);
+  assert.equal(expandEventDateRange('2026-12-28', '2027-01-03').length, 7);
+
+  const campEvent = {
+    id: 'ev-camp',
+    title: 'Leadership Camp',
+    type: 'Programme',
+    date: '2026-12-24',
+    endDate: '2026-12-26',
+    allDay: true,
+    location: 'Hulu Langat',
+  };
+
+  const marked = getMarkedDates([campEvent], [], []);
+  assert.ok(marked.has('2026-12-24'));
+  assert.ok(marked.has('2026-12-25'));
+  assert.ok(marked.has('2026-12-26'));
+  assert.equal(marked.has('2026-12-27'), false);
+
+  assert.deepEqual(getMultiDaySpanInfo('2026-12-25', campEvent), {
+    dayNumber: 2,
+    totalDays: 3,
+  });
+  assert.equal(getMultiDaySpanInfo('2026-12-27', campEvent), null);
+
+  const day1 = getAgendaForDate('2026-12-24', [campEvent], [], []);
+  const day2 = getAgendaForDate('2026-12-25', [campEvent], [], []);
+  const day3 = getAgendaForDate('2026-12-26', [campEvent], [], []);
+  const day4 = getAgendaForDate('2026-12-27', [campEvent], [], []);
+
+  assert.equal(day1.length, 1);
+  assert.match(day1[0].subtitle, /Day 1 of 3/);
+  assert.equal(day2.length, 1);
+  assert.match(day2[0].subtitle, /Day 2 of 3/);
+  assert.equal(day3.length, 1);
+  assert.match(day3[0].subtitle, /Day 3 of 3/);
+  assert.equal(day4.length, 0);
 });

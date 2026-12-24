@@ -65,7 +65,8 @@ export interface CalendarEvent {
   id: string;
   title: string;
   type: CalendarEventType;
-  date: string; // YYYY-MM-DD
+  date: string; // YYYY-MM-DD (Date start)
+  endDate?: string; // YYYY-MM-DD (Date end, inclusive, optional for single-day events)
   allDay: boolean;
   startTime?: string; // HH:MM
   endTime?: string; // HH:MM

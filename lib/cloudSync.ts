@@ -210,6 +210,7 @@ function toDbCalendarEvent(userId: string, event: CalendarEvent, updatedAt: stri
     title: event.title,
     type: event.type || 'Event',
     date: event.date,
+    end_date: event.endDate || null,
     all_day: Boolean(event.allDay),
     start_time: event.startTime || null,
     end_time: event.endTime || null,
@@ -1109,6 +1110,7 @@ export async function loadAndMergeCalendarEvents(
       title: string;
       type: CalendarEventType;
       date: string;
+      end_date?: string | null;
       all_day?: boolean;
       start_time?: string | null;
       end_time?: string | null;
@@ -1123,6 +1125,7 @@ export async function loadAndMergeCalendarEvents(
       title: d.title,
       type: d.type || 'Event',
       date: d.date,
+      endDate: d.end_date || undefined,
       allDay: d.all_day ?? true,
       startTime: d.start_time || undefined,
       endTime: d.end_time || undefined,

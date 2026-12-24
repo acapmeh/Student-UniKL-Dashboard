@@ -23,6 +23,7 @@ import {
 } from '@/lib/academicCalendar';
 import {
   CALENDAR_TYPE_COLORS,
+  expandEventDateRange,
   formatLocalDateISO,
   getAgendaForDate,
   getMarkedDates,
@@ -180,11 +181,11 @@ export default function CalendarPage() {
       }
     }
     for (const ev of events) {
-      if (ev.date && !map.has(ev.date)) {
-        map.set(
-          ev.date,
-          CALENDAR_TYPE_COLORS[ev.type] || CALENDAR_TYPE_COLORS.Other
-        );
+      const color = CALENDAR_TYPE_COLORS[ev.type] || CALENDAR_TYPE_COLORS.Other;
+      for (const d of expandEventDateRange(ev.date, ev.endDate)) {
+        if (!map.has(d)) {
+          map.set(d, color);
+        }
       }
     }
     for (const task of tasks) {
