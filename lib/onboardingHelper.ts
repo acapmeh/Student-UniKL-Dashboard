@@ -96,14 +96,14 @@ export const DESKTOP_ONBOARDING_STEPS: OnboardingStep[] = [
   },
   {
     id: 'sidebar-calendar',
-    badge: 'Button 5 of 13 · Phone Sync',
+    badge: 'Button 5 of 13 · Academic & Holidays',
     buttonLabel: 'Calendar',
     title: 'Academic Calendar & MY Holidays',
     description:
-      'View the shared Global UniKL Academic Calendar (Oct 2026 – 2027/28), Malaysian Public Holidays (2026–2028), exams, tasks, and campus events — and sync straight to your phone.',
+      'View the shared Global UniKL Academic Calendar (Oct 2026 – 2027/28), Malaysian Public Holidays (2026–2028), exams, tasks, and campus events in one view.',
     highlights: [
       'Toggle KL, Selangor, or National Only public holidays (Christmas, Raya, CNY & more)',
-      'Global Academic Calendar syncs across all accounts & your private .ics feed',
+      'Global Academic Calendar updates automatically across all student accounts',
     ],
     accent: 'emerald',
     targetSelector: '[data-tour="sidebar-calendar"]',
@@ -323,10 +323,10 @@ export const MOBILE_ONBOARDING_STEPS: OnboardingStep[] = [
     buttonLabel: 'Calendar',
     title: 'Academic Calendar & MY Holidays',
     description:
-      'Track exams, assignments, the shared Global Academic Calendar (Oct 2026 – 2027/28), and Malaysian Public Holidays (2026–2028) — synced to your phone.',
+      'Track exams, assignments, the shared Global Academic Calendar (Oct 2026 – 2027/28), and Malaysian Public Holidays (2026–2028) in one place.',
     highlights: [
       'Switch between Kuala Lumpur, Selangor, and National Only holidays',
-      'Copy or rotate your private .ics phone calendar subscription link',
+      'Global Academic Calendar updates automatically for all student accounts',
     ],
     accent: 'emerald',
     targetSelector: '[data-tour="sidebar-calendar"]',

@@ -71,7 +71,7 @@ export function AcademicCalendarPanel({
               UniKL Academic Calendar 2027/2028
             </h2>
             <p className="text-xs text-muted truncate">
-              Shared across all UniKL Hub accounts & Phone Calendar (.ics) • Tap any row to jump
+              Shared across all UniKL Hub accounts • Tap any row to jump
             </p>
           </div>
         </div>

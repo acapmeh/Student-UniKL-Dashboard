@@ -437,7 +437,7 @@ export function AdminConsoleCard() {
       await loadPhases();
       handleResetPhaseDraft();
       setPhaseNotice(
-        `Saved "${payload.activity}" — live across all student accounts & Phone Calendar (.ics) feeds.`
+        `Saved "${payload.activity}" — live across all student accounts.`
       );
     } finally {
       setPhaseBusy(false);

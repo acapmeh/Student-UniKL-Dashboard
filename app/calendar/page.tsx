@@ -6,11 +6,8 @@ import {
   CalendarRange,
   Check,
   CheckCircle2,
-  Download,
-  ExternalLink,
   Flag,
   GraduationCap,
-  Smartphone,
   X,
 } from 'lucide-react';
 import {
@@ -58,13 +55,8 @@ import { useAuth } from '@/components/Auth/AuthProvider';
 import { CalendarGrid } from '@/components/Calendar/CalendarGrid';
 import { AgendaList } from '@/components/Calendar/AgendaList';
 import { AddEventModal } from '@/components/Calendar/AddEventModal';
-import { PhoneCalendarSyncModal } from '@/components/Calendar/PhoneCalendarSyncModal';
 import { AcademicCalendarPanel } from '@/components/Calendar/AcademicCalendarPanel';
 import { MalaysiaHolidaysPanel } from '@/components/Calendar/MalaysiaHolidaysPanel';
-import {
-  downloadSingleItemIcs,
-  getGoogleCalendarItemUrl,
-} from '@/components/Calendar/calendarExportClient';
 
 const LEGEND_ITEMS = [
   { label: 'Event', color: CALENDAR_TYPE_COLORS.Event },
@@ -101,7 +93,6 @@ export default function CalendarPage() {
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<CalendarEvent | null>(null);
-  const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [lastSavedEvent, setLastSavedEvent] = useState<CalendarEvent | null>(null);
   const [importNotice, setImportNotice] = useState<string | null>(null);
 
@@ -253,9 +244,7 @@ export default function CalendarPage() {
     setEvents(next);
     storage.set(STORAGE_KEYS.CALENDAR_EVENTS, next);
     void syncRecordUpsert('calendar_events', newEvent, user?.id);
-    setImportNotice(
-      `Added "${holiday.name}" to your calendar${user ? ' & phone sync feed' : ''}.`
-    );
+    setImportNotice(`Added "${holiday.name}" to your calendar.`);
     setTimeout(() => setImportNotice(null), 3500);
   };
 
@@ -357,7 +346,7 @@ export default function CalendarPage() {
     }
     setImportNotice(
       addedCount > 0
-        ? `Added ${addedCount} official milestone${addedCount === 1 ? '' : 's'} to your calendar${user ? ' & phone sync feed' : ''}.`
+        ? `Added ${addedCount} official milestone${addedCount === 1 ? '' : 's'} to your calendar.`
         : `Updated ${updatedCount} existing milestones (no duplicates created).`
     );
     setTimeout(() => setImportNotice(null), 4000);
@@ -409,15 +398,6 @@ export default function CalendarPage() {
             <GraduationCap size={16} />
             <span>Academic 2027/28</span>
           </button>
-
-          <button
-            type="button"
-            onClick={() => setSyncModalOpen(true)}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-card hover:bg-card-hover border border-border hover:border-accent/40 text-xs sm:text-sm font-bold text-fg shadow-xs transition-colors cursor-pointer shrink-0"
-          >
-            <Smartphone size={16} className="text-accent" />
-            <span>Sync Phone Calendar</span>
-          </button>
         </div>
       </header>
 
@@ -441,47 +421,27 @@ export default function CalendarPage() {
         </div>
       )}
 
-      {/* Instant Phone Quick-Add Toast after Save */}
+      {/* Saved Event Confirmation Toast */}
       {lastSavedEvent && (
         <div
           role="status"
-          className="rounded-2xl bg-card border border-accent/35 p-3.5 sm:px-4 flex flex-wrap items-center justify-between gap-3 shadow-xs"
+          className="rounded-2xl bg-card border border-accent/35 p-3.5 sm:px-4 flex items-center justify-between gap-3 shadow-xs"
         >
           <div className="flex items-center gap-2.5 min-w-0">
             <CheckCircle2 size={18} className="text-emerald-500 shrink-0" />
             <p className="text-xs sm:text-sm font-semibold text-fg min-w-0 break-words">
-              Saved <strong className="font-black">{lastSavedEvent.title}</strong>
-              {user ? ' & synced to your calendar feed.' : '.'}
+              Saved <strong className="font-black">{lastSavedEvent.title}</strong> to your calendar.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <a
-              href={getGoogleCalendarItemUrl({ kind: 'event', event: lastSavedEvent })}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-accent text-accent-fg text-xs font-extrabold hover:opacity-95 transition-opacity"
-            >
-              <ExternalLink size={12} />
-              <span>Add to Google Now</span>
-            </a>
-            <button
-              type="button"
-              onClick={() => downloadSingleItemIcs({ kind: 'event', event: lastSavedEvent })}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-bg hover:bg-card-hover border border-border text-fg text-xs font-bold transition-colors cursor-pointer"
-            >
-              <Download size={12} className="text-accent" />
-              <span>Apple / .ics</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setLastSavedEvent(null)}
-              aria-label="Dismiss saved confirmation"
-              className="p-1 rounded-lg text-muted hover:text-fg hover:bg-card-hover transition-colors cursor-pointer"
-            >
-              <X size={14} />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setLastSavedEvent(null)}
+            aria-label="Dismiss saved confirmation"
+            className="p-1 rounded-lg text-muted hover:text-fg hover:bg-card-hover transition-colors cursor-pointer shrink-0"
+          >
+            <X size={14} />
+          </button>
         </div>
       )}
 
@@ -638,15 +598,6 @@ export default function CalendarPage() {
           setEditingEvent(null);
         }}
         onSave={handleSaveEvent}
-      />
-
-      <PhoneCalendarSyncModal
-        open={syncModalOpen}
-        onClose={() => setSyncModalOpen(false)}
-        isAuthenticated={Boolean(user)}
-        events={events}
-        tasks={tasks}
-        exams={exams}
       />
     </div>
   );

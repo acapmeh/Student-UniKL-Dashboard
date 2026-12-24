@@ -206,8 +206,8 @@ export function MalaysiaHolidaysPanel({
                       disabled={isAdded}
                       title={
                         isAdded
-                          ? 'Already added to your personal Calendar & .ics feed'
-                          : 'Add this holiday to your personal Calendar & .ics feed'
+                          ? 'Already added to your personal Calendar'
+                          : 'Add this holiday to your personal Calendar'
                       }
                       className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-colors shrink-0 whitespace-nowrap ${
                         isAdded
