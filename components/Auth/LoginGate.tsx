@@ -145,6 +145,102 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
     );
   }
 
+  // If authenticated and 2FA is required, require AAL2 TOTP verification BEFORE
+  // password updates (Supabase blocks password changes on AAL1 when MFA is enabled)
+  // and before rendering the dashboard.
+  if (user && needsMfaVerification) {
+    const handleVerifyMfa = async (e: React.FormEvent) => {
+      e.preventDefault();
+      setErrorMessage(null);
+      setIsSubmitting(true);
+      const res = await verifyMfaCode(mfaCode);
+      if (res.error) {
+        setErrorMessage(res.error);
+      } else {
+        setMfaCode('');
+      }
+      setIsSubmitting(false);
+    };
+
+    return (
+      <div className="min-h-screen bg-[#081226] text-slate-100 flex flex-col justify-center p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]">
+        <div className="max-w-md w-full mx-auto rounded-3xl bg-[#0E1D38] border border-[#1B325C] p-6 sm:p-8 shadow-2xl space-y-5">
+          <div className="text-center">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#F0A71B]/20 text-[#F0A71B] border border-[#F0A71B]/30 mb-2">
+              <ShieldAlert size={12} /> Two-Factor Verification
+            </span>
+            <h1 className="text-2xl font-black text-white">Enter Authenticator Code</h1>
+            <p className="text-xs text-slate-300 mt-1">
+              {isPasswordRecovery ? (
+                <>
+                  Your account has 2FA enabled. Enter the 6-digit code from your authenticator app for{' '}
+                  <span className="text-[#F0A71B] font-semibold">{user.email}</span> to continue resetting your password.
+                </>
+              ) : (
+                <>
+                  Open your authenticator app and enter the 6-digit verification code for{' '}
+                  <span className="text-[#F0A71B] font-semibold">{user.email}</span>.
+                </>
+              )}
+            </p>
+          </div>
+
+          {errorMessage && (
+            <div className="p-3.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs font-medium">
+              {errorMessage}
+            </div>
+          )}
+
+          <form onSubmit={handleVerifyMfa} className="space-y-4">
+            <div>
+              <label className="block text-xs font-bold text-slate-300 mb-1.5">
+                6-Digit Authenticator Code
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                required
+                maxLength={6}
+                value={mfaCode}
+                onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="000000"
+                className="w-full px-4 py-3 rounded-xl bg-[#081226] border border-[#1B325C] text-center font-mono tracking-[0.4em] text-lg font-bold text-white placeholder-slate-600 focus:outline-hidden focus:border-[#F0A71B]"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={isSubmitting || mfaCode.length !== 6}
+              className="w-full py-3 rounded-xl bg-[#F0A71B] hover:bg-[#d89415] text-[#081226] font-black text-sm flex items-center justify-center gap-2 shadow-lg shadow-[#F0A71B]/20 transition-all disabled:opacity-50 cursor-pointer"
+            >
+              {isSubmitting
+                ? 'Verifying...'
+                : isPasswordRecovery
+                ? 'Verify 2FA & Continue'
+                : 'Verify & Unlock Dashboard'}
+              <ArrowRight size={16} />
+            </button>
+          </form>
+
+          <div className="pt-2 border-t border-[#1B325C]/80 text-center">
+            <button
+              type="button"
+              onClick={() => {
+                setErrorMessage(null);
+                setMfaCode('');
+                void signOut();
+              }}
+              className="text-xs font-bold text-slate-300 hover:text-rose-300 inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <LogOut size={13} /> Sign out and switch account
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   // If password recovery flow is active, render Set New Password screen before dashboard
   if (isPasswordRecovery) {
     const handleCompleteRecovery = async (e: React.FormEvent) => {
@@ -243,87 +339,6 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
               </button>
             </form>
           )}
-        </div>
-      </div>
-    );
-  }
-
-  // If authenticated and 2FA is required, block dashboard until TOTP code is verified
-  if (user && needsMfaVerification) {
-    const handleVerifyMfa = async (e: React.FormEvent) => {
-      e.preventDefault();
-      setErrorMessage(null);
-      setIsSubmitting(true);
-      const res = await verifyMfaCode(mfaCode);
-      if (res.error) {
-        setErrorMessage(res.error);
-      } else {
-        setMfaCode('');
-      }
-      setIsSubmitting(false);
-    };
-
-    return (
-      <div className="min-h-screen bg-[#081226] text-slate-100 flex flex-col justify-center p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]">
-        <div className="max-w-md w-full mx-auto rounded-3xl bg-[#0E1D38] border border-[#1B325C] p-6 sm:p-8 shadow-2xl space-y-5">
-          <div className="text-center">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#F0A71B]/20 text-[#F0A71B] border border-[#F0A71B]/30 mb-2">
-              <ShieldAlert size={12} /> Two-Factor Verification
-            </span>
-            <h1 className="text-2xl font-black text-white">Enter Authenticator Code</h1>
-            <p className="text-xs text-slate-300 mt-1">
-              Open your authenticator app and enter the 6-digit verification code for{' '}
-              <span className="text-[#F0A71B] font-semibold">{user.email}</span>.
-            </p>
-          </div>
-
-          {errorMessage && (
-            <div className="p-3.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs font-medium">
-              {errorMessage}
-            </div>
-          )}
-
-          <form onSubmit={handleVerifyMfa} className="space-y-4">
-            <div>
-              <label className="block text-xs font-bold text-slate-300 mb-1.5">
-                6-Digit Authenticator Code
-              </label>
-              <input
-                type="text"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                required
-                maxLength={6}
-                value={mfaCode}
-                onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                placeholder="000000"
-                className="w-full px-4 py-3 rounded-xl bg-[#081226] border border-[#1B325C] text-center font-mono tracking-[0.4em] text-lg font-bold text-white placeholder-slate-600 focus:outline-hidden focus:border-[#F0A71B]"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={isSubmitting || mfaCode.length !== 6}
-              className="w-full py-3 rounded-xl bg-[#F0A71B] hover:bg-[#d89415] text-[#081226] font-black text-sm flex items-center justify-center gap-2 shadow-lg shadow-[#F0A71B]/20 transition-all disabled:opacity-50 cursor-pointer"
-            >
-              {isSubmitting ? 'Verifying...' : 'Verify & Unlock Dashboard'}
-              <ArrowRight size={16} />
-            </button>
-          </form>
-
-          <div className="pt-2 border-t border-[#1B325C]/80 text-center">
-            <button
-              type="button"
-              onClick={() => {
-                setErrorMessage(null);
-                setMfaCode('');
-                void signOut();
-              }}
-              className="text-xs font-bold text-slate-300 hover:text-rose-300 inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <LogOut size={13} /> Sign out and switch account
-            </button>
-          </div>
         </div>
       </div>
     );

@@ -511,6 +511,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const { error } = await supabase.auth.updateUser({ password: newPassword });
       if (error) {
+        if (error.message.toLowerCase().includes('aal2')) {
+          await checkMfaRequirement();
+        }
         return { error: error.message };
       }
       setIsPasswordRecovery(false);
@@ -560,6 +563,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const enterPasswordRecovery = () => {
     setAuthUrlError(null);
     setIsPasswordRecovery(true);
+    void checkMfaRequirement();
   };
 
   const verifyEmailOtp = async ({
@@ -593,6 +597,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setAuthUrlError(null);
 
       if (type === 'recovery') {
+        if (data.session?.user) {
+          setSession(data.session);
+          setUser(data.session.user);
+        }
+        await withTimeout(checkMfaRequirement(), 2500, false);
         setIsPasswordRecovery(true);
         return { error: null };
       }
