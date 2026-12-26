@@ -10,6 +10,10 @@ import {
   validateNewPassword,
   validateStudentId,
   validateEmailLookupInput,
+  sanitizeOtpCode,
+  validateOtpCode,
+  parseConfirmTokenParams,
+  parseAuthUrlError,
 } from '../.tmp-test/lib/authRecoveryHelper.js';
 
 test('cleanUniKlUsername strips whitespace and @domain suffix safely', () => {
@@ -87,4 +91,42 @@ test('validateEmailLookupInput requires at least 5-char Student ID and 3-char Fu
     ok: true,
     error: null,
   });
+});
+
+test('sanitizeOtpCode and validateOtpCode support 6 to 8 numeric digits safely', () => {
+  assert.equal(sanitizeOtpCode('12 34-56ab'), '123456');
+  assert.equal(sanitizeOtpCode('1234567890'), '12345678');
+  assert.equal(validateOtpCode('12345').ok, false);
+  assert.deepEqual(validateOtpCode('123456'), { ok: true, error: null });
+  assert.deepEqual(validateOtpCode('12345678'), { ok: true, error: null });
+});
+
+test('parseConfirmTokenParams accepts valid token_hash and type and rejects invalid inputs', () => {
+  assert.equal(parseConfirmTokenParams(''), null);
+  assert.equal(parseConfirmTokenParams('?token_hash=abc123&type=invalid'), null);
+  assert.equal(parseConfirmTokenParams('?type=recovery'), null);
+  assert.deepEqual(parseConfirmTokenParams('?token_hash=pkce_xyz&type=recovery'), {
+    tokenHash: 'pkce_xyz',
+    type: 'recovery',
+  });
+  assert.deepEqual(parseConfirmTokenParams('token_hash=tok_999&type=SIGNUP'), {
+    tokenHash: 'tok_999',
+    type: 'signup',
+  });
+});
+
+test('parseAuthUrlError parses otp_expired and generic Supabase redirect errors', () => {
+  assert.equal(parseAuthUrlError('', ''), null);
+  const expiredMsg = parseAuthUrlError(
+    '#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired&sb='
+  );
+  assert.match(expiredMsg || '', /expired|outlook/i);
+  assert.equal(
+    parseAuthUrlError('#error=server_error&error_description=Something+went+wrong'),
+    'Something went wrong'
+  );
+  assert.equal(
+    parseAuthUrlError('', '?error=access_denied&error_description=Token+revoked'),
+    'Token revoked'
+  );
 });

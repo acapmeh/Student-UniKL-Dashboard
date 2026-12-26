@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { usePathname } from 'next/navigation';
 import { useAuth } from './AuthProvider';
 import {
   Lock,
@@ -28,6 +29,8 @@ import {
   validateNewPassword,
   validateStudentId,
   validateEmailLookupInput,
+  sanitizeOtpCode,
+  validateOtpCode,
 } from '@/lib/authRecoveryHelper';
 import { PasswordStrengthMeter } from './PasswordStrengthMeter';
 
@@ -43,11 +46,15 @@ const PROGRAMS = [
 ];
 
 export function LoginGate({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
   const {
     user,
     loading,
     isPasswordRecovery,
     needsMfaVerification,
+    authUrlError,
+    clearAuthUrlError,
+    verifyEmailOtp,
     signIn,
     signUp,
     resendVerificationEmail,
@@ -73,6 +80,9 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
   const [studentId, setStudentId] = useState('');
   const [program, setProgram] = useState('');
   const [mfaCode, setMfaCode] = useState('');
+  const [recoveryOtpCode, setRecoveryOtpCode] = useState('');
+  const [showRecoveryCodeForm, setShowRecoveryCodeForm] = useState(false);
+  const [signupOtpCode, setSignupOtpCode] = useState('');
   const [pendingVerificationEmail, setPendingVerificationEmail] = useState<string | null>(null);
   const [resendCooldownMsg, setResendCooldownMsg] = useState<string | null>(null);
 
@@ -84,6 +94,8 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
   const [recoveryDone, setRecoveryDone] = useState(false);
   const [slowLoad, setSlowLoad] = useState(false);
 
+  const isConfirmRoute = pathname === '/auth/confirm' || pathname === '/auth/confirm/';
+
   useEffect(() => {
     if (!loading) {
       setSlowLoad(false);
@@ -92,6 +104,11 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
     const timer = setTimeout(() => setSlowLoad(true), 4000);
     return () => clearTimeout(timer);
   }, [loading]);
+
+  // Allow the Safe-Links-proof click-to-confirm page to render without login gating
+  if (isConfirmRoute) {
+    return <>{children}</>;
+  }
 
   // If loading, show clean UniKL splash (with Tap to Reload fallback if connection stalls)
   if (loading) {
@@ -320,7 +337,11 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
   const switchView = (nextView: 'auth' | 'forgot-password' | 'forgot-username') => {
     setView(nextView);
     setErrorMessage(null);
+    clearAuthUrlError();
     setResetSentEmail(null);
+    setRecoveryOtpCode('');
+    setShowRecoveryCodeForm(false);
+    setSignupOtpCode('');
     setLookupResultEmail(null);
     setLookupAttempted(false);
     setPendingVerificationEmail(null);
@@ -359,6 +380,62 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
       setErrorMessage(res.error);
     } else {
       setResetSentEmail(fullEmail);
+      setShowRecoveryCodeForm(true);
+      clearAuthUrlError();
+    }
+    setIsSubmitting(false);
+  };
+
+  const handleVerifyRecoveryOtp = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    setErrorMessage(null);
+    const fullEmail = resetSentEmail || buildUniKlEmail(username);
+    if (!fullEmail) {
+      setErrorMessage('Please enter your UniKL Outlook username first.');
+      return;
+    }
+    const check = validateOtpCode(recoveryOtpCode);
+    if (!check.ok) {
+      setErrorMessage(check.error);
+      return;
+    }
+    setIsSubmitting(true);
+    const res = await verifyEmailOtp({
+      email: fullEmail,
+      token: recoveryOtpCode,
+      type: 'recovery',
+    });
+    if (res.error) {
+      setErrorMessage(res.error);
+    } else {
+      setRecoveryOtpCode('');
+    }
+    setIsSubmitting(false);
+  };
+
+  const handleVerifySignupOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pendingVerificationEmail) return;
+    setErrorMessage(null);
+    setResendCooldownMsg(null);
+    const check = validateOtpCode(signupOtpCode);
+    if (!check.ok) {
+      setErrorMessage(check.error);
+      return;
+    }
+    setIsSubmitting(true);
+    const res = await verifyEmailOtp({
+      email: pendingVerificationEmail,
+      token: signupOtpCode,
+      type: 'signup',
+    });
+    if (res.error) {
+      setErrorMessage(res.error);
+    } else if (res.needsSignIn) {
+      setPendingVerificationEmail(null);
+      setSignupOtpCode('');
+      setTab('signin');
+      setResendCooldownMsg('Email verified! You can now sign in.');
     }
     setIsSubmitting(false);
   };
@@ -540,65 +617,114 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
           )}
 
           {/* Error Message Alert */}
-          {errorMessage && (
+          {(errorMessage || authUrlError) && (
             <div className="mb-4 p-3.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs font-medium leading-relaxed">
-              {errorMessage}
+              {errorMessage || authUrlError}
             </div>
           )}
 
           {view === 'forgot-password' ? (
-            <form onSubmit={handleForgotPasswordSubmit} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1.5 uppercase tracking-wide">
-                  UniKL Student Outlook Email (Username Only)
-                </label>
-                <div className="flex rounded-xl overflow-hidden border border-[#1B325C] focus-within:border-[#F0A71B] transition-colors bg-[#081226]">
-                  <input
-                    type="text"
-                    required
-                    value={username}
-                    onChange={(e) => setUsername(cleanUniKlUsername(e.target.value))}
-                    onKeyDown={(e) => {
-                      if (e.key === '@') e.preventDefault();
-                    }}
-                    onPaste={(e) => {
-                      e.preventDefault();
-                      setUsername(cleanUniKlUsername(e.clipboardData.getData('text')));
-                    }}
-                    placeholder="e.g. asyraf.zulkifli03"
-                    autoComplete="username"
-                    className="flex-1 min-w-0 pl-4 pr-2 py-2.5 bg-transparent text-sm text-white placeholder-slate-500 focus:outline-none"
-                  />
-                  <span className="flex-shrink-0 flex items-center px-3 bg-[#1B325C] text-[#F0A71B] text-sm font-bold border-l border-[#1B325C] select-none whitespace-nowrap">
-                    {UNIKL_EMAIL_DOMAIN}
-                  </span>
+            <div className="space-y-4">
+              <form onSubmit={handleForgotPasswordSubmit} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-bold text-slate-300 mb-1.5 uppercase tracking-wide">
+                    UniKL Student Outlook Email (Username Only)
+                  </label>
+                  <div className="flex rounded-xl overflow-hidden border border-[#1B325C] focus-within:border-[#F0A71B] transition-colors bg-[#081226]">
+                    <input
+                      type="text"
+                      required
+                      value={username}
+                      onChange={(e) => setUsername(cleanUniKlUsername(e.target.value))}
+                      onKeyDown={(e) => {
+                        if (e.key === '@') e.preventDefault();
+                      }}
+                      onPaste={(e) => {
+                        e.preventDefault();
+                        setUsername(cleanUniKlUsername(e.clipboardData.getData('text')));
+                      }}
+                      placeholder="e.g. asyraf.zulkifli03"
+                      autoComplete="username"
+                      className="flex-1 min-w-0 pl-4 pr-2 py-2.5 bg-transparent text-sm text-white placeholder-slate-500 focus:outline-none"
+                    />
+                    <span className="flex-shrink-0 flex items-center px-3 bg-[#1B325C] text-[#F0A71B] text-sm font-bold border-l border-[#1B325C] select-none whitespace-nowrap">
+                      {UNIKL_EMAIL_DOMAIN}
+                    </span>
+                  </div>
                 </div>
-              </div>
 
-              {resetSentEmail && (
-                <div className="p-3.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs leading-relaxed flex items-start gap-2">
-                  <MailCheck size={16} className="shrink-0 mt-0.5" />
-                  <span>
-                    If an account exists for <strong>{resetSentEmail}</strong>, a password reset link has been sent to your UniKL Outlook inbox.
-                  </span>
-                </div>
+                {resetSentEmail && (
+                  <div className="p-3.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs leading-relaxed flex items-start gap-2">
+                    <MailCheck size={16} className="shrink-0 mt-0.5" />
+                    <span>
+                      We sent a reset code &amp; confirmation link to <strong>{resetSentEmail}</strong>. Enter the code below or tap the button inside your email.
+                    </span>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className={`w-full py-3 rounded-xl font-black text-sm flex items-center justify-center gap-2 transition-all disabled:opacity-50 cursor-pointer ${
+                    resetSentEmail
+                      ? 'bg-[#1B325C] hover:bg-[#244075] text-white'
+                      : 'bg-[#F0A71B] hover:bg-[#d89415] text-[#081226] shadow-lg shadow-[#F0A71B]/20'
+                  }`}
+                >
+                  {isSubmitting
+                    ? 'Sending...'
+                    : resetSentEmail
+                    ? 'Resend Reset Code & Link'
+                    : 'Send Reset Code & Link'}
+                  <ArrowRight size={16} />
+                </button>
+              </form>
+
+              {showRecoveryCodeForm ? (
+                <form
+                  onSubmit={handleVerifyRecoveryOtp}
+                  className="p-4 rounded-2xl bg-[#081226] border border-[#1B325C] space-y-3"
+                >
+                  <div>
+                    <label className="block text-xs font-bold text-[#F0A71B] mb-1.5">
+                      Enter Verification Code from Email
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      maxLength={8}
+                      value={recoveryOtpCode}
+                      onChange={(e) => setRecoveryOtpCode(sanitizeOtpCode(e.target.value))}
+                      placeholder="123456"
+                      className="w-full px-4 py-2.5 rounded-xl bg-[#0E1D38] border border-[#1B325C] text-center font-mono tracking-[0.35em] text-lg font-bold text-white placeholder-slate-600 focus:outline-hidden focus:border-[#F0A71B]"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={isSubmitting || recoveryOtpCode.length < 6}
+                    className="w-full py-2.5 rounded-xl bg-[#F0A71B] hover:bg-[#d89415] text-[#081226] font-black text-sm flex items-center justify-center gap-2 shadow-lg shadow-[#F0A71B]/20 transition-all disabled:opacity-50 cursor-pointer"
+                  >
+                    {isSubmitting ? 'Verifying Code...' : 'Verify Code & Reset Password'}
+                    <ArrowRight size={15} />
+                  </button>
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowRecoveryCodeForm(true)}
+                  className="w-full text-center text-xs font-semibold text-[#F0A71B] hover:underline cursor-pointer"
+                >
+                  Already have a verification code? Enter it here
+                </button>
               )}
-
-              <button
-                type="submit"
-                disabled={isSubmitting}
-                className="w-full py-3 rounded-xl bg-[#F0A71B] hover:bg-[#d89415] text-[#081226] font-black text-sm flex items-center justify-center gap-2 shadow-lg shadow-[#F0A71B]/20 transition-all disabled:opacity-50 cursor-pointer"
-              >
-                {isSubmitting ? 'Sending Reset Link...' : 'Send Reset Link'}
-                <ArrowRight size={16} />
-              </button>
 
               <div className="p-3.5 rounded-xl bg-[#081226]/90 border border-[#1B325C] text-[11px] text-slate-300 space-y-1.5 leading-relaxed">
                 <p className="font-bold text-[#F0A71B] flex items-center gap-1.5">
-                  <HelpCircle size={13} /> Need help finding the reset email?
+                  <HelpCircle size={13} /> Outlook Safe-Link Protection
                 </p>
                 <p>
-                  Check your UniKL Outlook <strong>Junk / Spam</strong> folder, wait 1 to 2 minutes if multiple requests were sent, and confirm your username matches your UniKL Outlook or VLE login.
+                  University Outlook scans links automatically. Using the <strong>verification code</strong> above or the <strong>Confirm button link</strong> works every time. Check <strong>Junk / Spam</strong> if it doesn&apos;t appear within 1–2 minutes.
                 </p>
               </div>
 
@@ -618,7 +744,7 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
                   Forgot username?
                 </button>
               </div>
-            </form>
+            </div>
           ) : view === 'forgot-username' ? (
             <form onSubmit={handleForgotUsernameSubmit} className="space-y-4">
               <div>
@@ -805,13 +931,42 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
                 </div>
                 <h2 className="text-base font-black text-white">Verify Your UniKL Email</h2>
                 <p className="text-xs text-slate-200 leading-relaxed">
-                  We sent a confirmation link to{' '}
+                  We sent a verification code &amp; confirmation link to{' '}
                   <span className="font-mono font-bold text-[#F0A71B]">
                     {pendingVerificationEmail}
                   </span>
-                  . Click the link in your UniKL Outlook inbox to activate your account, then sign in.
+                  . Enter the code below or tap the confirmation button inside your UniKL Outlook email.
                 </p>
               </div>
+
+              <form
+                onSubmit={handleVerifySignupOtp}
+                className="p-4 rounded-2xl bg-[#081226] border border-[#1B325C] space-y-3"
+              >
+                <div>
+                  <label className="block text-xs font-bold text-[#F0A71B] mb-1.5">
+                    Enter Verification Code
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={8}
+                    value={signupOtpCode}
+                    onChange={(e) => setSignupOtpCode(sanitizeOtpCode(e.target.value))}
+                    placeholder="123456"
+                    className="w-full px-4 py-2.5 rounded-xl bg-[#0E1D38] border border-[#1B325C] text-center font-mono tracking-[0.35em] text-lg font-bold text-white placeholder-slate-600 focus:outline-hidden focus:border-[#F0A71B]"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={isSubmitting || signupOtpCode.length < 6}
+                  className="w-full py-2.5 rounded-xl bg-[#F0A71B] hover:bg-[#d89415] text-[#081226] font-black text-xs flex items-center justify-center gap-1.5 shadow-lg shadow-[#F0A71B]/20 transition-all disabled:opacity-50 cursor-pointer"
+                >
+                  {isSubmitting ? 'Verifying...' : 'Verify Email & Activate Account'}
+                  <ArrowRight size={14} />
+                </button>
+              </form>
 
               {resendCooldownMsg && (
                 <div className="p-3 rounded-xl bg-[#081226] border border-[#1B325C] text-emerald-300 text-xs font-medium text-center">
@@ -837,10 +992,11 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
                   type="button"
                   onClick={() => {
                     setPendingVerificationEmail(null);
+                    setSignupOtpCode('');
                     setTab('signin');
                     setErrorMessage(null);
                   }}
-                  className="w-full py-2.5 rounded-xl bg-[#F0A71B] hover:bg-[#d89415] text-[#081226] font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="w-full py-2.5 rounded-xl bg-[#081226] border border-[#1B325C] hover:border-[#F0A71B]/50 text-slate-200 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   Go to Sign In
                   <ArrowRight size={14} />

@@ -7,6 +7,7 @@ import { PreferredAiProvider, Profile } from '@/lib/types';
 import { DEFAULT_PROFILE, storage, STORAGE_KEYS } from '@/lib/storage';
 import { syncAllEntitiesWithCloud } from '@/lib/cloudSync';
 import { readCachedSupabaseSession, withTimeout } from '@/lib/startupHelper';
+import { parseAuthUrlError, sanitizeOtpCode, validateOtpCode } from '@/lib/authRecoveryHelper';
 
 interface AuthContextType {
   user: User | null;
@@ -15,6 +16,14 @@ interface AuthContextType {
   loading: boolean;
   isPasswordRecovery: boolean;
   needsMfaVerification: boolean;
+  authUrlError: string | null;
+  clearAuthUrlError: () => void;
+  enterPasswordRecovery: () => void;
+  verifyEmailOtp: (params: {
+    email: string;
+    token: string;
+    type: 'recovery' | 'signup' | 'email';
+  }) => Promise<{ error: string | null; needsSignIn?: boolean }>;
   signIn: (email: string, password: string) => Promise<{ error: string | null }>;
   signUp: (params: {
     email: string;
@@ -53,6 +62,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
   const [needsMfaVerification, setNeedsMfaVerification] = useState(false);
+  const [authUrlError, setAuthUrlError] = useState<string | null>(null);
 
   const checkMfaRequirement = async (): Promise<boolean> => {
     try {
@@ -123,11 +133,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let active = true;
 
-    if (
-      typeof window !== 'undefined' &&
-      window.location.hash.includes('type=recovery')
-    ) {
-      setIsPasswordRecovery(true);
+    if (typeof window !== 'undefined') {
+      const urlErr = parseAuthUrlError(window.location.hash, window.location.search);
+      if (urlErr) {
+        setAuthUrlError(urlErr);
+        window.history.replaceState(null, '', window.location.pathname);
+      } else if (window.location.hash.includes('type=recovery')) {
+        setIsPasswordRecovery(true);
+      }
     }
 
     if (typeof window !== 'undefined') {
@@ -542,6 +555,63 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const clearAuthUrlError = () => setAuthUrlError(null);
+
+  const enterPasswordRecovery = () => {
+    setAuthUrlError(null);
+    setIsPasswordRecovery(true);
+  };
+
+  const verifyEmailOtp = async ({
+    email,
+    token,
+    type,
+  }: {
+    email: string;
+    token: string;
+    type: 'recovery' | 'signup' | 'email';
+  }): Promise<{ error: string | null; needsSignIn?: boolean }> => {
+    try {
+      const cleanToken = sanitizeOtpCode(token);
+      const check = validateOtpCode(cleanToken);
+      if (!check.ok) {
+        return { error: check.error };
+      }
+
+      const { data, error } = await supabase.auth.verifyOtp({
+        email: email.trim().toLowerCase(),
+        token: cleanToken,
+        type,
+      });
+
+      if (error) {
+        return {
+          error: error.message || 'Invalid or expired verification code. Please request a new one.',
+        };
+      }
+
+      setAuthUrlError(null);
+
+      if (type === 'recovery') {
+        setIsPasswordRecovery(true);
+        return { error: null };
+      }
+
+      if (data.session?.user) {
+        setSession(data.session);
+        setUser(data.session.user);
+        await fetchProfile(data.session.user.id, data.session.user.user_metadata);
+        void syncAllEntitiesWithCloud(data.session.user.id);
+        return { error: null, needsSignIn: false };
+      }
+
+      return { error: null, needsSignIn: true };
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unable to verify code.';
+      return { error: msg };
+    }
+  };
+
   return (
     <AuthContext.Provider
       value={{
@@ -551,6 +621,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         loading,
         isPasswordRecovery,
         needsMfaVerification,
+        authUrlError,
+        clearAuthUrlError,
+        enterPasswordRecovery,
+        verifyEmailOtp,
         signIn,
         signUp,
         resendVerificationEmail,

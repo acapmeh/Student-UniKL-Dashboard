@@ -138,3 +138,96 @@ export function validateEmailLookupInput(
   }
   return { ok: true, error: null };
 }
+
+export type ConfirmEmailOtpType =
+  | 'recovery'
+  | 'signup'
+  | 'email'
+  | 'invite'
+  | 'magiclink'
+  | 'email_change';
+
+const VALID_CONFIRM_TYPES: ReadonlySet<string> = new Set<ConfirmEmailOtpType>([
+  'recovery',
+  'signup',
+  'email',
+  'invite',
+  'magiclink',
+  'email_change',
+]);
+
+/**
+ * Strips non-numeric characters from an email OTP code and clamps to max 8 digits
+ * (supports both 6-digit and 8-digit Supabase email OTP lengths).
+ */
+export function sanitizeOtpCode(input: string): string {
+  return (input || '').replace(/\D/g, '').slice(0, 8);
+}
+
+/**
+ * Validates a numeric email OTP code (6 to 8 digits).
+ */
+export function validateOtpCode(code: string): { ok: boolean; error: string | null } {
+  const clean = sanitizeOtpCode(code);
+  if (clean.length < 6) {
+    return {
+      ok: false,
+      error: 'Please enter the verification code (6–8 digits) from your UniKL Outlook email.',
+    };
+  }
+  return { ok: true, error: null };
+}
+
+/**
+ * Parses ?token_hash=...&type=... query parameters for the click-to-confirm page.
+ */
+export function parseConfirmTokenParams(
+  search: string
+): { tokenHash: string; type: ConfirmEmailOtpType } | null {
+  const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+  const tokenHash = (params.get('token_hash') || '').trim();
+  const rawType = (params.get('type') || '').trim().toLowerCase();
+  if (!tokenHash || !VALID_CONFIRM_TYPES.has(rawType)) {
+    return null;
+  }
+  return {
+    tokenHash,
+    type: rawType as ConfirmEmailOtpType,
+  };
+}
+
+/**
+ * Extracts Supabase auth redirect errors from URL hash or query string
+ * (e.g. #error=access_denied&error_code=otp_expired&error_description=...).
+ */
+export function parseAuthUrlError(hash: string, search = ''): string | null {
+  const parseParams = (raw: string) => {
+    const cleaned = raw.replace(/^[?#]/, '');
+    return new URLSearchParams(cleaned);
+  };
+
+  const hashParams = hash ? parseParams(hash) : new URLSearchParams();
+  const searchParams = search ? parseParams(search) : new URLSearchParams();
+
+  const errorCode = (hashParams.get('error_code') || searchParams.get('error_code') || '').trim();
+  const error = (hashParams.get('error') || searchParams.get('error') || '').trim();
+  const rawDesc = (
+    hashParams.get('error_description') ||
+    searchParams.get('error_description') ||
+    ''
+  ).trim();
+
+  if (!errorCode && !error && !rawDesc) {
+    return null;
+  }
+
+  if (errorCode === 'otp_expired') {
+    return 'This email link expired or was pre-scanned by Outlook security. Request a new email and enter the verification code directly, or tap the confirmation button link.';
+  }
+
+  if (rawDesc) {
+    return rawDesc.replace(/\+/g, ' ');
+  }
+
+  return 'Email verification link could not be completed. Please request a new code or link.';
+}
