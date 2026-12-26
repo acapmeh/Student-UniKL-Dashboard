@@ -295,6 +295,14 @@ export default function AttendancePage() {
         qrFingerprint: existingRecord?.qrFingerprint,
         remark: existingRecord?.remark,
         scannedAt: existingRecord?.scannedAt,
+        scanLat: existingRecord?.scanLat,
+        scanLng: existingRecord?.scanLng,
+        scanAccuracyM: existingRecord?.scanAccuracyM,
+        scanLocationStatus: existingRecord?.scanLocationStatus,
+        scanLocationLabel: existingRecord?.scanLocationLabel,
+        scanCampusName: existingRecord?.scanCampusName,
+        scanDistanceM: existingRecord?.scanDistanceM,
+        scanLocationAt: existingRecord?.scanLocationAt,
         updatedAt: nowIso,
       };
       handleSaveAttendanceRecord(updated);

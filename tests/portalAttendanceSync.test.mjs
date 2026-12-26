@@ -341,3 +341,94 @@ test('findBestReturnScanClass prioritizes live, upcoming, nearest today, then fa
   assert.equal(weekend.entry?.id, 'cls-ikb-mon');
   assert.equal(weekend.reason, 'timetable-fallback');
 });
+
+test('mergePortalSyncWithRecords preserves all 8 scan* GPS verification fields including 0 values', () => {
+  const existingRecords = [
+    {
+      id: 'att-cls-ikb-thu-2026-12-10',
+      classId: 'cls-ikb-thu',
+      courseCode: 'IKB 10304',
+      subject: 'IT SECURITY',
+      lecturer: 'DELINA BEH MEI YIN',
+      sessionDate: '2026-12-10',
+      startTime: '16:00',
+      endTime: '19:00',
+      status: 'Present',
+      source: 'qr',
+      qrFingerprint: 'abcd1234',
+      scannedAt: '2026-12-10T16:01:00.000Z',
+      scanLat: 0,
+      scanLng: 0,
+      scanAccuracyM: 0,
+      scanLocationStatus: 'on_campus',
+      scanLocationLabel: 'UniKL UBIS (QCM) (0 m)',
+      scanCampusName: 'UniKL UBIS — Quill City Mall (QCM)',
+      scanDistanceM: 0,
+      scanLocationAt: '2026-12-10T16:01:00.000Z',
+      updatedAt: '2026-12-10T16:01:00.000Z',
+    },
+    {
+      id: 'att-cls-ieb-tue-2026-12-08',
+      classId: 'cls-ieb-tue',
+      courseCode: 'IEB20603',
+      subject: 'DATABASE MANAGEMENT SYSTEMS',
+      lecturer: 'JAWAHIR BINTI CHE MUSTAPHA @ YUSUF',
+      sessionDate: '2026-12-08',
+      startTime: '09:00',
+      endTime: '11:00',
+      status: 'Present',
+      source: 'qr',
+      qrFingerprint: 'ef567890',
+      scannedAt: '2026-12-08T09:02:00.000Z',
+      scanLat: 3.1341,
+      scanLng: 101.6861,
+      scanAccuracyM: 22,
+      scanLocationStatus: 'off_campus_flagged',
+      scanLocationLabel: 'Brickfields, Kuala Lumpur',
+      scanCampusName: 'UniKL UBIS — Quill City Mall (QCM)',
+      scanDistanceM: 3210,
+      scanLocationAt: '2026-12-08T09:02:00.000Z',
+      updatedAt: '2026-12-08T09:02:00.000Z',
+    },
+  ];
+
+  const merged = mergePortalSyncWithRecords(
+    existingRecords,
+    SAMPLE_CLASSES,
+    SAMPLE_PAYLOAD
+  );
+
+  const ikbDec10 = merged.mergedRecords.find(
+    (r) =>
+      r.courseCode.replace(/\s+/g, '') === 'IKB10304' &&
+      r.sessionDate === '2026-12-10'
+  );
+  assert.ok(ikbDec10);
+  assert.equal(ikbDec10.source, 'portal');
+  assert.equal(ikbDec10.qrFingerprint, 'abcd1234');
+  assert.equal(ikbDec10.scannedAt, '2026-12-10T16:01:00.000Z');
+  assert.equal(ikbDec10.scanLat, 0);
+  assert.equal(ikbDec10.scanLng, 0);
+  assert.equal(ikbDec10.scanAccuracyM, 0);
+  assert.equal(ikbDec10.scanLocationStatus, 'on_campus');
+  assert.equal(ikbDec10.scanLocationLabel, 'UniKL UBIS (QCM) (0 m)');
+  assert.equal(ikbDec10.scanCampusName, 'UniKL UBIS — Quill City Mall (QCM)');
+  assert.equal(ikbDec10.scanDistanceM, 0);
+  assert.equal(ikbDec10.scanLocationAt, '2026-12-10T16:01:00.000Z');
+
+  const iebDec8 = merged.mergedRecords.find(
+    (r) =>
+      r.courseCode.replace(/\s+/g, '') === 'IEB20603' &&
+      r.sessionDate === '2026-12-08'
+  );
+  assert.ok(iebDec8);
+  assert.equal(iebDec8.source, 'portal');
+  assert.equal(iebDec8.scanLat, 3.1341);
+  assert.equal(iebDec8.scanLng, 101.6861);
+  assert.equal(iebDec8.scanAccuracyM, 22);
+  assert.equal(iebDec8.scanLocationStatus, 'off_campus_flagged');
+  assert.equal(iebDec8.scanLocationLabel, 'Brickfields, Kuala Lumpur');
+  assert.equal(iebDec8.scanCampusName, 'UniKL UBIS — Quill City Mall (QCM)');
+  assert.equal(iebDec8.scanDistanceM, 3210);
+  assert.equal(iebDec8.scanLocationAt, '2026-12-08T09:02:00.000Z');
+});

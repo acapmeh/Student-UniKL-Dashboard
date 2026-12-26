@@ -20,6 +20,7 @@ import {
   ShieldAlert,
   LogOut,
   RefreshCw,
+  Clock,
 } from 'lucide-react';
 import {
   UNIKL_EMAIL_DOMAIN,
@@ -33,6 +34,10 @@ import {
   validateOtpCode,
 } from '@/lib/authRecoveryHelper';
 import { PasswordStrengthMeter } from './PasswordStrengthMeter';
+import {
+  INACTIVITY_POLICY_SUMMARY,
+  INACTIVITY_POLICY_TITLE,
+} from '@/lib/accountRetentionHelper';
 
 const PROGRAMS = [
   'Bachelor of Business Administration (Hons) in Management and Entrepreneurship',
@@ -1148,6 +1153,15 @@ export function LoginGate({ children }: { children: React.ReactNode }) {
                     autoComplete="new-password"
                     className="w-full pl-9 pr-3 py-2 rounded-xl bg-[#081226] border border-[#1B325C] text-xs text-white placeholder-slate-500 focus:outline-hidden focus:border-[#F0A71B]"
                   />
+                </div>
+              </div>
+
+              {/* 6-Month Inactive Account Retention Notice */}
+              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] text-slate-200 leading-relaxed flex items-start gap-2.5">
+                <Clock size={15} className="text-[#F0A71B] shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-bold text-[#F0A71B]">{INACTIVITY_POLICY_TITLE}</p>
+                  <p className="text-slate-300 mt-0.5">{INACTIVITY_POLICY_SUMMARY}</p>
                 </div>
               </div>
 

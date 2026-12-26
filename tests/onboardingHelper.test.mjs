@@ -90,27 +90,59 @@ test('shouldAutoShowOnboarding only returns true for new uncompleted accounts no
 });
 
 test('shouldAutoShowWhatsNew and getWhatsNewStepsForViewport target only newly added steps for existing students', () => {
+  assert.equal(APP_GUIDE_VERSION, 3);
   assert.equal(shouldAutoShowWhatsNew(null, 0, APP_GUIDE_VERSION), false);
   assert.equal(shouldAutoShowWhatsNew({ onboardingCompleted: false }, 0, APP_GUIDE_VERSION), false);
   assert.equal(shouldAutoShowWhatsNew({ onboardingCompleted: true }, 0, APP_GUIDE_VERSION), true);
   assert.equal(shouldAutoShowWhatsNew({ onboardingCompleted: true }, 1, APP_GUIDE_VERSION), true);
+  assert.equal(shouldAutoShowWhatsNew({ onboardingCompleted: true }, 2, APP_GUIDE_VERSION), true);
   assert.equal(shouldAutoShowWhatsNew({ onboardingCompleted: true }, APP_GUIDE_VERSION, APP_GUIDE_VERSION), false);
   assert.equal(shouldAutoShowWhatsNew({ onboardingCompleted: true }, APP_GUIDE_VERSION + 1, APP_GUIDE_VERSION), false);
 
-  const desktopNew = getWhatsNewStepsForViewport(false, 1);
-  assert.equal(desktopNew.length, 4);
-  assert.equal(desktopNew[0].badge, "What's New · 1 of 4");
-  assert.equal(desktopNew[3].badge, "What's New · 4 of 4");
+  const desktopFromV1 = getWhatsNewStepsForViewport(false, 1);
+  assert.equal(desktopFromV1.length, 6);
+  assert.equal(desktopFromV1[0].badge, "What's New · 1 of 6");
+  assert.equal(desktopFromV1[5].badge, "What's New · 6 of 6");
   assert.deepEqual(
-    desktopNew.map((s) => s.id),
-    ['sidebar-dashboard', 'sidebar-calendar', 'sidebar-news', 'sidebar-finance']
+    desktopFromV1.map((s) => s.id),
+    [
+      'sidebar-dashboard',
+      'sidebar-attendance',
+      'sidebar-calendar',
+      'sidebar-news',
+      'sidebar-finance',
+      'sidebar-settings',
+    ]
   );
 
-  const mobileNew = getWhatsNewStepsForViewport(true, 1);
-  assert.equal(mobileNew.length, 4);
+  const mobileFromV1 = getWhatsNewStepsForViewport(true, 1);
+  assert.equal(mobileFromV1.length, 6);
   assert.deepEqual(
-    mobileNew.map((s) => s.id),
-    ['mobile-home', 'drawer-calendar', 'drawer-news', 'drawer-finance']
+    mobileFromV1.map((s) => s.id),
+    [
+      'mobile-home',
+      'mobile-scan',
+      'drawer-calendar',
+      'drawer-news',
+      'drawer-finance',
+      'drawer-settings',
+    ]
+  );
+
+  const desktopFromV2 = getWhatsNewStepsForViewport(false, 2);
+  assert.equal(desktopFromV2.length, 2);
+  assert.equal(desktopFromV2[0].badge, "What's New · 1 of 2");
+  assert.equal(desktopFromV2[1].badge, "What's New · 2 of 2");
+  assert.deepEqual(
+    desktopFromV2.map((s) => s.id),
+    ['sidebar-attendance', 'sidebar-settings']
+  );
+
+  const mobileFromV2 = getWhatsNewStepsForViewport(true, 2);
+  assert.equal(mobileFromV2.length, 2);
+  assert.deepEqual(
+    mobileFromV2.map((s) => s.id),
+    ['mobile-scan', 'drawer-settings']
   );
 
   assert.equal(getWhatsNewStepsForViewport(false, APP_GUIDE_VERSION).length, 0);

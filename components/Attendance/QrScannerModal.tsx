@@ -15,6 +15,11 @@ import {
   ZoomOut,
   Flashlight,
   FlashlightOff,
+  MapPin,
+  LocateFixed,
+  ShieldAlert,
+  ArrowRightLeft,
+  RefreshCw,
 } from 'lucide-react';
 import { AttendanceRecord, ClassEntry } from '@/lib/types';
 import {
@@ -25,6 +30,14 @@ import {
   QrTimetableMatchResult,
   UniKlEcitieQrMeta,
 } from '@/lib/attendanceHelper';
+import {
+  evaluateCampusGeofence,
+  GpsCoordinates,
+  isOnlineClassEntry,
+  LocationVerificationResult,
+  NOMINATIM_TIMEOUT_MS,
+  reverseGeocodeAreaName,
+} from '@/lib/attendanceLocationHelper';
 import {
   CameraZoomCapabilities,
   clampZoomValue,
@@ -95,6 +108,23 @@ type ScanOutcomeState =
       errorReason?: string;
       rawQrText?: string;
     }
+  | {
+      kind: 'verifying-location';
+      entry: ClassEntry;
+      matchResult: QrTimetableMatchResult;
+      rawQrText: string;
+      phase: 'gps' | 'geocoding';
+      replaceRecordId?: string;
+    }
+  | {
+      kind: 'location-required';
+      entry: ClassEntry;
+      matchResult: QrTimetableMatchResult;
+      rawQrText: string;
+      reason: 'unsupported' | 'permission-denied' | 'unavailable' | 'timeout';
+      message: string;
+      replaceRecordId?: string;
+    }
   | null;
 
 function getTodayLocalYmd(now: Date = new Date()): string {
@@ -122,7 +152,8 @@ function buildQrAttendanceRecord(
   entry: ClassEntry,
   sessionDate: string,
   fingerprint: string,
-  ecitieMeta?: UniKlEcitieQrMeta
+  ecitieMeta?: UniKlEcitieQrMeta,
+  location?: LocationVerificationResult
 ): AttendanceRecord {
   const nowIso = new Date().toISOString();
   return {
@@ -143,6 +174,26 @@ function buildQrAttendanceRecord(
       ? `UniKL ECITIE Session #${ecitieMeta.sessionId} (${ecitieMeta.datetimeRaw})`
       : undefined,
     scannedAt: nowIso,
+    scanLat:
+      typeof location?.lat === 'number' && Number.isFinite(location.lat)
+        ? location.lat
+        : undefined,
+    scanLng:
+      typeof location?.lng === 'number' && Number.isFinite(location.lng)
+        ? location.lng
+        : undefined,
+    scanAccuracyM:
+      typeof location?.accuracyM === 'number' && Number.isFinite(location.accuracyM)
+        ? location.accuracyM
+        : undefined,
+    scanLocationStatus: location?.status,
+    scanLocationLabel: location?.locationLabel,
+    scanCampusName: location?.campusName,
+    scanDistanceM:
+      typeof location?.distanceM === 'number' && Number.isFinite(location.distanceM)
+        ? location.distanceM
+        : undefined,
+    scanLocationAt: location?.verifiedAt,
     updatedAt: nowIso,
   };
 }
@@ -168,6 +219,12 @@ export function QrScannerModal({
   const detectorRef = useRef<BarcodeDetectorLike | null>(null);
   const detectorDisabledRef = useRef(false);
   const handledScanRef = useRef(false);
+  const isOpenRef = useRef(isOpen);
+  const classesRef = useRef(classes);
+  const notificationPrefsRef = useRef(notificationPrefs);
+  const onRecordAttendanceRef = useRef(onRecordAttendance);
+  const locationAttemptEpochRef = useRef(0);
+  const capturedCoordsRef = useRef<GpsCoordinates | null>(null);
   const pinchRef = useRef<{ startDist: number; startZoom: number } | null>(null);
   const zoomApplyInFlightRef = useRef(false);
   const pendingHardwareZoomRef = useRef<number | null>(null);
@@ -194,6 +251,18 @@ export function QrScannerModal({
 
   const zoomCapsRef = useRef<CameraZoomCapabilities>(INITIAL_ZOOM_CAPS);
   const zoomRef = useRef(1);
+
+  useEffect(() => {
+    classesRef.current = classes;
+  }, [classes]);
+
+  useEffect(() => {
+    notificationPrefsRef.current = notificationPrefs;
+  }, [notificationPrefs]);
+
+  useEffect(() => {
+    onRecordAttendanceRef.current = onRecordAttendance;
+  }, [onRecordAttendance]);
 
   const stopCamera = useCallback(() => {
     if (scanTimerRef.current !== null) {
@@ -294,9 +363,246 @@ export function QrScannerModal({
   }, [torchOn]);
 
   const handleClose = useCallback(() => {
+    isOpenRef.current = false;
+    locationAttemptEpochRef.current += 1;
+    capturedCoordsRef.current = null;
     stopCamera();
     onClose();
   }, [stopCamera, onClose]);
+
+  const commitAttendanceWithLocation = useCallback(
+    (
+      entry: ClassEntry,
+      matchResult: QrTimetableMatchResult,
+      rawQrText: string,
+      location: LocationVerificationResult,
+      replaceRecordId?: string
+    ) => {
+      if (!isOpenRef.current) return;
+
+      const record = buildQrAttendanceRecord(
+        entry,
+        matchResult.sessionDate,
+        matchResult.fingerprint,
+        matchResult.ecitieMeta,
+        location
+      );
+
+      if (shouldPlayNotificationSound(notificationPrefsRef.current)) {
+        void playNotificationSound();
+      }
+
+      onRecordAttendanceRef.current(record, replaceRecordId);
+      setScanResult({
+        kind: 'result',
+        outcome: 'success',
+        record,
+        matchResult: {
+          ...matchResult,
+          matched: true,
+          entry,
+        },
+        rawQrText,
+      });
+    },
+    []
+  );
+
+  const evaluateAndCommitFromCoords = useCallback(
+    async (
+      coords: GpsCoordinates,
+      entry: ClassEntry,
+      matchResult: QrTimetableMatchResult,
+      rawQrText: string,
+      epoch: number,
+      replaceRecordId?: string
+    ) => {
+      if (!isOpenRef.current || locationAttemptEpochRef.current !== epoch) {
+        return;
+      }
+
+      const evaluation = evaluateCampusGeofence(coords, new Date().toISOString());
+      if (evaluation.status === 'on_campus') {
+        commitAttendanceWithLocation(
+          entry,
+          matchResult,
+          rawQrText,
+          evaluation,
+          replaceRecordId
+        );
+        return;
+      }
+
+      setScanResult({
+        kind: 'verifying-location',
+        entry,
+        matchResult,
+        rawQrText,
+        phase: 'geocoding',
+        replaceRecordId,
+      });
+
+      const areaName = await reverseGeocodeAreaName(
+        coords.lat,
+        coords.lng,
+        NOMINATIM_TIMEOUT_MS
+      );
+
+      if (!isOpenRef.current || locationAttemptEpochRef.current !== epoch) {
+        return;
+      }
+
+      const finalLocation: LocationVerificationResult = areaName
+        ? { ...evaluation, locationLabel: areaName }
+        : evaluation;
+
+      commitAttendanceWithLocation(
+        entry,
+        matchResult,
+        rawQrText,
+        finalLocation,
+        replaceRecordId
+      );
+    },
+    [commitAttendanceWithLocation]
+  );
+
+  const verifyLocationAndCommit = useCallback(
+    (
+      entry: ClassEntry,
+      matchResult: QrTimetableMatchResult,
+      rawQrText: string,
+      replaceRecordId?: string
+    ) => {
+      if (!isOpenRef.current) return;
+
+      if (isOnlineClassEntry(entry)) {
+        locationAttemptEpochRef.current += 1;
+        commitAttendanceWithLocation(
+          entry,
+          matchResult,
+          rawQrText,
+          {
+            status: 'online',
+            locationLabel: 'Online Class',
+            verifiedAt: new Date().toISOString(),
+          },
+          replaceRecordId
+        );
+        return;
+      }
+
+      const epoch = ++locationAttemptEpochRef.current;
+
+      if (capturedCoordsRef.current) {
+        void evaluateAndCommitFromCoords(
+          capturedCoordsRef.current,
+          entry,
+          matchResult,
+          rawQrText,
+          epoch,
+          replaceRecordId
+        );
+        return;
+      }
+
+      if (
+        typeof navigator === 'undefined' ||
+        !navigator.geolocation ||
+        typeof navigator.geolocation.getCurrentPosition !== 'function'
+      ) {
+        setScanResult({
+          kind: 'location-required',
+          entry,
+          matchResult,
+          rawQrText,
+          reason: 'unsupported',
+          message:
+            'Location services are unavailable in this browser. Face-to-face QR check-in requires device GPS verification.',
+          replaceRecordId,
+        });
+        return;
+      }
+
+      setScanResult({
+        kind: 'verifying-location',
+        entry,
+        matchResult,
+        rawQrText,
+        phase: 'gps',
+        replaceRecordId,
+      });
+
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          if (!isOpenRef.current || locationAttemptEpochRef.current !== epoch) {
+            return;
+          }
+          const coords: GpsCoordinates = {
+            lat: position.coords.latitude,
+            lng: position.coords.longitude,
+            accuracyM: position.coords.accuracy,
+          };
+          capturedCoordsRef.current = coords;
+          void evaluateAndCommitFromCoords(
+            coords,
+            entry,
+            matchResult,
+            rawQrText,
+            epoch,
+            replaceRecordId
+          );
+        },
+        (error) => {
+          if (!isOpenRef.current || locationAttemptEpochRef.current !== epoch) {
+            return;
+          }
+          if (error.code === 1) {
+            setScanResult({
+              kind: 'location-required',
+              entry,
+              matchResult,
+              rawQrText,
+              reason: 'permission-denied',
+              message:
+                'Location permission was denied. Face-to-face class QR check-in requires your device location.',
+              replaceRecordId,
+            });
+            return;
+          }
+          if (error.code === 3) {
+            setScanResult({
+              kind: 'location-required',
+              entry,
+              matchResult,
+              rawQrText,
+              reason: 'timeout',
+              message:
+                'Location lookup timed out before GPS could lock your coordinates. Make sure device location is enabled and try again.',
+              replaceRecordId,
+            });
+            return;
+          }
+          setScanResult({
+            kind: 'location-required',
+            entry,
+            matchResult,
+            rawQrText,
+            reason: 'unavailable',
+            message:
+              'Unable to determine your current GPS position. Check that device Location / GPS is turned on and retry.',
+            replaceRecordId,
+          });
+        },
+        {
+          enableHighAccuracy: true,
+          timeout: 10000,
+          maximumAge: 15000,
+        }
+      );
+    },
+    [commitAttendanceWithLocation, evaluateAndCommitFromCoords]
+  );
 
   const processDecodedQrText = useCallback(
     (rawText: string) => {
@@ -304,29 +610,12 @@ export function QrScannerModal({
       handledScanRef.current = true;
       stopCamera();
 
+      const currentClasses = classesRef.current;
       const parsed = parseQrAttendancePayload(rawText);
-      const matchResult = matchQrToTimetable(parsed, classes, new Date());
+      const matchResult = matchQrToTimetable(parsed, currentClasses, new Date());
 
       if (matchResult.matched && matchResult.entry) {
-        const record = buildQrAttendanceRecord(
-          matchResult.entry,
-          matchResult.sessionDate,
-          matchResult.fingerprint,
-          matchResult.ecitieMeta
-        );
-
-        if (shouldPlayNotificationSound(notificationPrefs)) {
-          void playNotificationSound();
-        }
-
-        onRecordAttendance(record);
-        setScanResult({
-          kind: 'result',
-          outcome: 'success',
-          record,
-          matchResult,
-          rawQrText: rawText,
-        });
+        verifyLocationAndCommit(matchResult.entry, matchResult, rawText);
         return;
       }
 
@@ -334,7 +623,7 @@ export function QrScannerModal({
         parsed.kind === 'invalid'
           ? parsed.reason
           : matchResult.matchReason === 'manual-select-required'
-            ? classes.length === 0
+            ? currentClasses.length === 0
               ? 'No classes found in your timetable yet. Add your timetable classes or select a class manually.'
               : 'No scheduled classes found for today to auto-match this UniKL QR token. Pick your replacement class below or try again.'
             : String(matchResult.matchReason || 'Could not match QR code to a class.');
@@ -348,8 +637,13 @@ export function QrScannerModal({
         rawQrText: rawText,
       });
     },
-    [classes, notificationPrefs, onRecordAttendance, stopCamera]
+    [stopCamera, verifyLocationAndCommit]
   );
+
+  const processDecodedQrTextRef = useRef(processDecodedQrText);
+  useEffect(() => {
+    processDecodedQrTextRef.current = processDecodedQrText;
+  }, [processDecodedQrText]);
 
   // Escape key handler
   useEffect(() => {
@@ -365,7 +659,10 @@ export function QrScannerModal({
 
   // Reset & start camera (or process initialQrText) when modal opens
   useEffect(() => {
+    isOpenRef.current = isOpen;
     if (!isOpen) {
+      locationAttemptEpochRef.current += 1;
+      capturedCoordsRef.current = null;
       stopCamera();
       setScanResult(null);
       setScannerEpoch(0);
@@ -376,7 +673,7 @@ export function QrScannerModal({
     handledScanRef.current = false;
 
     if (initialQrText && scannerEpoch === 0) {
-      processDecodedQrText(initialQrText);
+      processDecodedQrTextRef.current(initialQrText);
       return;
     }
 
@@ -525,7 +822,7 @@ export function QrScannerModal({
                   (b) => typeof b.rawValue === 'string' && b.rawValue.trim().length > 0
                 );
                 if (first?.rawValue) {
-                  processDecodedQrText(first.rawValue);
+                  processDecodedQrTextRef.current(first.rawValue);
                   return;
                 }
               } catch {
@@ -581,7 +878,7 @@ export function QrScannerModal({
                   (b) => typeof b.rawValue === 'string' && b.rawValue.trim().length > 0
                 );
                 if (firstCropped?.rawValue) {
-                  processDecodedQrText(firstCropped.rawValue);
+                  processDecodedQrTextRef.current(firstCropped.rawValue);
                   return;
                 }
               } catch {
@@ -596,7 +893,7 @@ export function QrScannerModal({
             });
 
             if (decoded && decoded.data) {
-              processDecodedQrText(decoded.data);
+              processDecodedQrTextRef.current(decoded.data);
             }
           } finally {
             isDecodingFrameRef.current = false;
@@ -622,7 +919,7 @@ export function QrScannerModal({
       cancelled = true;
       stopCamera();
     };
-  }, [isOpen, initialQrText, scannerEpoch, processDecodedQrText, stopCamera, flushHardwareZoom]);
+  }, [isOpen, initialQrText, scannerEpoch, stopCamera, flushHardwareZoom]);
 
   const handleUploadQrImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -705,44 +1002,48 @@ export function QrScannerModal({
 
   const handleSwitchSubject = (nextClass: ClassEntry) => {
     if (!scanResult) return;
-    const prevRecord = scanResult.record;
+    const prevRecord = scanResult.kind === 'result' ? scanResult.record : null;
+    const existingReplaceId =
+      scanResult.kind !== 'result' ? scanResult.replaceRecordId : undefined;
     const sessionDate =
       prevRecord?.sessionDate ||
       scanResult.matchResult?.sessionDate ||
       getTodayLocalYmd();
     const fingerprint =
       prevRecord?.qrFingerprint || scanResult.matchResult?.fingerprint || '';
+    const rawQrText = scanResult.rawQrText || '';
 
-    const nextRecord = buildQrAttendanceRecord(
-      nextClass,
-      sessionDate,
-      fingerprint,
-      scanResult.matchResult?.ecitieMeta
-    );
+    const nextMatchResult: QrTimetableMatchResult = scanResult.matchResult
+      ? {
+          ...scanResult.matchResult,
+          matched: true,
+          entry: nextClass,
+          sessionDate,
+          fingerprint,
+        }
+      : {
+          matched: true,
+          entry: nextClass,
+          matchReason: 'manual-select-required',
+          candidates: classes,
+          fingerprint,
+          sessionDate,
+        };
+
+    const nextRecordId = buildAttendanceRecordId(nextClass.id, sessionDate);
     const replaceId =
-      prevRecord && prevRecord.id !== nextRecord.id ? prevRecord.id : undefined;
+      prevRecord && prevRecord.id !== nextRecordId
+        ? prevRecord.id
+        : existingReplaceId && existingReplaceId !== nextRecordId
+          ? existingReplaceId
+          : undefined;
 
-    if (shouldPlayNotificationSound(notificationPrefs)) {
-      void playNotificationSound();
-    }
-
-    onRecordAttendance(nextRecord, replaceId);
-    setScanResult({
-      kind: 'result',
-      outcome: 'success',
-      record: nextRecord,
-      matchResult: scanResult.matchResult
-        ? {
-            ...scanResult.matchResult,
-            matched: true,
-            entry: nextClass,
-          }
-        : null,
-      rawQrText: scanResult.rawQrText,
-    });
+    verifyLocationAndCommit(nextClass, nextMatchResult, rawQrText, replaceId);
   };
 
   const handleTryAgain = () => {
+    locationAttemptEpochRef.current += 1;
+    capturedCoordsRef.current = null;
     handledScanRef.current = false;
     setScanResult(null);
     setScannerEpoch((e) => e + 1);
@@ -831,7 +1132,131 @@ export function QrScannerModal({
 
       {/* Main Content */}
       <div className="flex-1 overflow-y-auto p-4 sm:p-6 pb-[max(1.5rem,env(safe-area-inset-bottom,0px))] flex flex-col items-center justify-center">
-        {scanResult ? (
+        {scanResult?.kind === 'verifying-location' ? (
+          <div className="w-full max-w-md my-auto rounded-3xl bg-card border border-border p-6 shadow-card text-center space-y-4">
+            <div className="w-16 h-16 mx-auto rounded-full bg-accent/15 border border-accent/30 text-accent flex items-center justify-center">
+              <Loader2 size={32} className="animate-spin" aria-hidden={true} />
+            </div>
+            <div className="space-y-1.5">
+              <h3 className="text-lg sm:text-xl font-extrabold text-fg">
+                {scanResult.phase === 'geocoding'
+                  ? 'Confirming Nearby Area...'
+                  : 'Verifying Campus Location...'}
+              </h3>
+              <p className="text-xs sm:text-sm text-muted">
+                {scanResult.phase === 'geocoding'
+                  ? 'Off-campus coordinates detected. Looking up nearby area name (up to 3s)...'
+                  : `Checking GPS geofence for ${scanResult.entry.code} — ${scanResult.entry.subject}`}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleClose}
+              className="w-full px-4 py-2.5 rounded-xl bg-bg hover:bg-card-hover border border-border text-fg font-semibold text-sm transition-colors cursor-pointer"
+            >
+              Cancel
+            </button>
+          </div>
+        ) : scanResult?.kind === 'location-required' ? (
+          <div className="w-full max-w-md my-auto rounded-3xl bg-card border border-border p-5 sm:p-6 shadow-card space-y-4 animate-fadeIn">
+            <div className="flex flex-col items-center text-center">
+              <div className="w-16 h-16 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-600 dark:text-amber-300 flex items-center justify-center mb-3.5">
+                <ShieldAlert size={34} strokeWidth={2.2} aria-hidden={true} />
+              </div>
+              <h3 className="text-xl font-extrabold text-fg tracking-tight">
+                Location Required
+              </h3>
+              <p className="text-xs sm:text-sm text-muted mt-1.5 leading-relaxed">
+                {scanResult.message}
+              </p>
+              <div className="mt-3 px-3 py-1.5 rounded-xl bg-bg/75 border border-border text-xs font-bold text-fg">
+                Pending Class: <span className="text-accent">{scanResult.entry.code}</span> —{' '}
+                {scanResult.entry.subject}
+              </div>
+            </div>
+
+            {scanResult.reason === 'permission-denied' && (
+              <div className="rounded-2xl bg-amber-500/10 border border-amber-500/35 p-3.5 text-xs text-amber-900 dark:text-amber-200 leading-relaxed space-y-1">
+                <p className="font-extrabold flex items-center gap-1.5">
+                  <MapPin size={14} className="shrink-0" aria-hidden={true} />
+                  <span>Browser Site Settings Guidance</span>
+                </p>
+                <p>
+                  Browsers block repeated popups after a denial. Open your browser&apos;s{' '}
+                  <strong>Site Settings</strong> (tap the lock/tune icon beside the address bar) →{' '}
+                  <strong>Permissions / Location</strong> → set to <strong>Allow</strong>, then tap{' '}
+                  <strong>Enable Location &amp; Retry</strong> below.
+                </p>
+              </div>
+            )}
+
+            {classes.length > 0 && (
+              <div className="p-3.5 rounded-2xl bg-bg/70 border border-border">
+                <label
+                  htmlFor="location-required-switch-select"
+                  className="flex items-center gap-1.5 text-xs font-bold text-muted mb-2"
+                >
+                  <ArrowRightLeft size={13} className="text-accent" aria-hidden={true} />
+                  <span>Attending an Online / different class instead?</span>
+                </label>
+                <select
+                  id="location-required-switch-select"
+                  value=""
+                  onChange={(e) => {
+                    const found = classes.find((c) => c.id === e.target.value);
+                    if (found) handleSwitchSubject(found);
+                  }}
+                  className="w-full min-w-0 px-3 py-2.5 rounded-xl bg-card border border-border text-xs sm:text-sm font-semibold text-fg focus:outline-none focus:ring-2 focus:ring-accent"
+                >
+                  <option value="" disabled>
+                    Switch to another timetable subject...
+                  </option>
+                  {classes.map((entry) => (
+                    <option key={entry.id} value={entry.id}>
+                      {entry.code} — {entry.subject}
+                      {isOnlineClassEntry(entry) ? ' [Online]' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div className="flex flex-col gap-2.5">
+              <button
+                type="button"
+                onClick={() =>
+                  verifyLocationAndCommit(
+                    scanResult.entry,
+                    scanResult.matchResult,
+                    scanResult.rawQrText,
+                    scanResult.replaceRecordId
+                  )
+                }
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-accent text-accent-fg font-extrabold text-sm hover:opacity-95 transition-opacity shadow-glow cursor-pointer"
+              >
+                <LocateFixed size={16} aria-hidden={true} />
+                <span>Enable Location &amp; Retry</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleTryAgain}
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-bg hover:bg-card-hover border border-border text-fg font-semibold text-sm transition-colors cursor-pointer"
+              >
+                <RefreshCw size={15} aria-hidden={true} />
+                <span>Scan Again</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleClose}
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-bg hover:bg-card-hover border border-border text-muted hover:text-fg font-semibold text-sm transition-colors cursor-pointer"
+              >
+                <span>Cancel</span>
+              </button>
+            </div>
+          </div>
+        ) : scanResult?.kind === 'result' ? (
           <div className="w-full max-w-md my-auto">
             <AttendanceResultCard
               outcome={scanResult.outcome}

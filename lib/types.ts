@@ -313,6 +313,12 @@ export type AttendanceStatus =
 
 export type AttendanceSource = 'qr' | 'manual' | 'leave' | 'portal';
 
+export type AttendanceLocationStatus =
+  | 'on_campus'
+  | 'off_campus_flagged'
+  | 'online'
+  | 'not_required';
+
 export interface AttendanceRecord {
   id: string;
   classId: string;
@@ -329,6 +335,14 @@ export interface AttendanceRecord {
   qrFingerprint?: string;
   remark?: string;
   scannedAt?: string;
+  scanLat?: number;
+  scanLng?: number;
+  scanAccuracyM?: number;
+  scanLocationStatus?: AttendanceLocationStatus;
+  scanLocationLabel?: string;
+  scanCampusName?: string;
+  scanDistanceM?: number;
+  scanLocationAt?: string;
   updatedAt?: string;
 }
 

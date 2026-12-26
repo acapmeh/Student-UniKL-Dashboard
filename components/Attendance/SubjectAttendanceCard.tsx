@@ -13,6 +13,8 @@ import {
   AlertTriangle,
   AlertOctagon,
   FileText,
+  ExternalLink,
+  Wifi,
 } from 'lucide-react';
 import {
   AttendanceRecord,
@@ -26,6 +28,10 @@ import {
   ScheduledClassSession,
   SubjectAttendanceSummary,
 } from '@/lib/attendanceHelper';
+import {
+  buildGoogleMapsUrl,
+  formatOffCampusDistanceLabel,
+} from '@/lib/attendanceLocationHelper';
 import { formatTimeRange12h } from '@/lib/timeUtils';
 
 export interface SubjectAttendanceCardProps {
@@ -410,6 +416,17 @@ export function SubjectAttendanceCard({
                 const status: AttendanceStatus | 'Unmarked' =
                   record?.status ?? 'Unmarked';
                 const isAlreadyPresent = status === 'Present';
+                const hasDistance =
+                  typeof record?.scanDistanceM === 'number' &&
+                  Number.isFinite(record.scanDistanceM);
+                const hasCoords =
+                  typeof record?.scanLat === 'number' &&
+                  Number.isFinite(record.scanLat) &&
+                  typeof record?.scanLng === 'number' &&
+                  Number.isFinite(record.scanLng);
+                const mapUrl = hasCoords
+                  ? buildGoogleMapsUrl(record!.scanLat!, record!.scanLng!)
+                  : null;
 
                 return (
                   <div
@@ -438,7 +455,55 @@ export function SubjectAttendanceCard({
                             QR
                           </span>
                         )}
+                        {record?.scanLocationStatus === 'on_campus' && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                            <MapPin size={10} aria-hidden={true} />
+                            <span>
+                              On Campus ✓
+                              {record.scanLocationLabel
+                                ? ` · ${record.scanLocationLabel}`
+                                : hasDistance
+                                  ? ` · ${record.scanDistanceM} m`
+                                  : ''}
+                            </span>
+                          </span>
+                        )}
+                        {record?.scanLocationStatus === 'off_campus_flagged' && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-600 text-white border border-rose-700">
+                            <AlertTriangle size={10} aria-hidden={true} />
+                            <span>
+                              Off-Campus Flagged (
+                              {formatOffCampusDistanceLabel(record.scanDistanceM)})
+                            </span>
+                          </span>
+                        )}
+                        {record?.scanLocationStatus === 'online' && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/30">
+                            <Wifi size={10} aria-hidden={true} />
+                            <span>Online Class</span>
+                          </span>
+                        )}
                       </div>
+
+                      {record?.scanLocationStatus === 'off_campus_flagged' &&
+                        (record.scanLocationLabel || mapUrl) && (
+                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300">
+                            {record.scanLocationLabel && (
+                              <span>Area: {record.scanLocationLabel}</span>
+                            )}
+                            {mapUrl && (
+                              <a
+                                href={mapUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 underline hover:opacity-85"
+                              >
+                                <ExternalLink size={11} aria-hidden={true} />
+                                <span>View on Map</span>
+                              </a>
+                            )}
+                          </div>
+                        )}
 
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
                         <span className="inline-flex items-center gap-1">

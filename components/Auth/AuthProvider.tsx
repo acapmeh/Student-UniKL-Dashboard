@@ -8,6 +8,11 @@ import { DEFAULT_PROFILE, storage, STORAGE_KEYS } from '@/lib/storage';
 import { syncAllEntitiesWithCloud } from '@/lib/cloudSync';
 import { readCachedSupabaseSession, withTimeout } from '@/lib/startupHelper';
 import { parseAuthUrlError, sanitizeOtpCode, validateOtpCode } from '@/lib/authRecoveryHelper';
+import {
+  ACTIVITY_TOUCH_STORAGE_KEY_PREFIX,
+  getActivityTouchStorageKey,
+  shouldTouchActivity,
+} from '@/lib/accountRetentionHelper';
 
 interface AuthContextType {
   user: User | null;
@@ -53,6 +58,66 @@ function getAuthRedirectUrl(): string {
   return typeof window !== 'undefined'
     ? `${window.location.origin}/`
     : 'https://unikl-hub.vercel.app/';
+}
+
+let inFlightTouchUserId: string | null = null;
+
+function clearActivityTouchStorage(userId?: string | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (userId) {
+      window.localStorage.removeItem(getActivityTouchStorageKey(userId));
+    }
+    for (let i = window.localStorage.length - 1; i >= 0; i -= 1) {
+      const key = window.localStorage.key(i);
+      if (key && key.startsWith(ACTIVITY_TOUCH_STORAGE_KEY_PREFIX)) {
+        window.localStorage.removeItem(key);
+      }
+    }
+  } catch {
+    // ignore storage access issues
+  }
+}
+
+async function touchStudentActivity(
+  userId: string,
+  opts?: { force?: boolean }
+): Promise<void> {
+  if (!userId || typeof window === 'undefined') return;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+
+  const storageKey = getActivityTouchStorageKey(userId);
+  if (!opts?.force) {
+    let raw: string | null = null;
+    try {
+      raw = window.localStorage.getItem(storageKey);
+    } catch {
+      raw = null;
+    }
+    if (!shouldTouchActivity(raw, Date.now())) {
+      return;
+    }
+  }
+
+  if (inFlightTouchUserId === userId) return;
+  inFlightTouchUserId = userId;
+  try {
+    const { data, error } = await supabase.rpc('touch_student_activity');
+    const ok = !error && (data as { ok?: boolean } | null)?.ok !== false;
+    if (ok) {
+      try {
+        window.localStorage.setItem(storageKey, String(Date.now()));
+      } catch {
+        // ignore localStorage quota errors
+      }
+    }
+  } catch {
+    // best-effort heartbeat; will retry on next focus or session check
+  } finally {
+    if (inFlightTouchUserId === userId) {
+      inFlightTouchUserId = null;
+    }
+  }
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -161,6 +226,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             setLoading(false);
             void fetchProfile(cached.user.id, cached.user.user_metadata);
             void syncAllEntitiesWithCloud(cached.user.id);
+            void touchStudentActivity(cached.user.id);
             return;
           }
           setLoading(false);
@@ -180,6 +246,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             setLoading(false);
             void fetchProfile(session.user.id, session.user.user_metadata);
             void syncAllEntitiesWithCloud(session.user.id);
+            void touchStudentActivity(session.user.id);
             return;
           }
         }
@@ -212,6 +279,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           const mfaCheck = await withTimeout(checkMfaRequirement(), 2500, false);
           if (!mfaCheck.value) {
             void fetchProfile(session.user.id, session.user.user_metadata);
+            void touchStudentActivity(session.user.id, {
+              force: event === 'SIGNED_IN',
+            });
           }
         } else {
           setProfile(DEFAULT_PROFILE);
@@ -233,6 +303,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const triggerForegroundSync = () => {
       if (document.visibilityState === 'hidden') return;
+      void touchStudentActivity(user.id);
       const now = Date.now();
       if (now - lastForegroundSync < 15_000) return;
       lastForegroundSync = now;
@@ -269,6 +340,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (!pendingMfa) {
           await fetchProfile(data.user.id, data.user.user_metadata);
           void syncAllEntitiesWithCloud(data.user.id);
+          void touchStudentActivity(data.user.id, { force: true });
         }
       }
 
@@ -402,6 +474,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (user) {
         await fetchProfile(user.id, user.user_metadata);
         void syncAllEntitiesWithCloud(user.id);
+        void touchStudentActivity(user.id, { force: true });
       }
       return { error: null };
     } catch (err: unknown) {
@@ -411,8 +484,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const signOut = async () => {
+    const activeUserId = user?.id;
     await supabase.auth.signOut();
     storage.clearUserData();
+    clearActivityTouchStorage(activeUserId);
     setUser(null);
     setSession(null);
     setIsPasswordRecovery(false);
@@ -421,9 +496,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const signOutAllDevices = async () => {
+    const activeUserId = user?.id;
     try {
       const { error } = await supabase.auth.signOut({ scope: 'global' });
       storage.clearUserData();
+      clearActivityTouchStorage(activeUserId);
       setUser(null);
       setSession(null);
       setIsPasswordRecovery(false);
@@ -611,6 +688,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setUser(data.session.user);
         await fetchProfile(data.session.user.id, data.session.user.user_metadata);
         void syncAllEntitiesWithCloud(data.session.user.id);
+        void touchStudentActivity(data.session.user.id, { force: true });
         return { error: null, needsSignIn: false };
       }
 

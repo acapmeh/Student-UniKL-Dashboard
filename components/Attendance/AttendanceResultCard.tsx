@@ -19,6 +19,8 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Wifi,
+  AlertTriangle,
 } from 'lucide-react';
 import { AttendanceRecord, ClassEntry } from '@/lib/types';
 import {
@@ -27,6 +29,10 @@ import {
   QrMatchReason,
   UniKlEcitieQrMeta,
 } from '@/lib/attendanceHelper';
+import {
+  buildGoogleMapsUrl,
+  formatOffCampusDistanceLabel,
+} from '@/lib/attendanceLocationHelper';
 import { formatTimeRange12h } from '@/lib/timeUtils';
 
 export interface AttendanceResultCardProps {
@@ -269,6 +275,16 @@ export function AttendanceResultCard({
 
   const structuredVerified = isStructuredMatchReason(matchReason);
   const classTypeAndVenue = [record.classType, record.room].filter(Boolean).join(' • ');
+  const hasScanDistance =
+    typeof record.scanDistanceM === 'number' && Number.isFinite(record.scanDistanceM);
+  const hasScanCoords =
+    typeof record.scanLat === 'number' &&
+    Number.isFinite(record.scanLat) &&
+    typeof record.scanLng === 'number' &&
+    Number.isFinite(record.scanLng);
+  const scanMapUrl = hasScanCoords
+    ? buildGoogleMapsUrl(record.scanLat!, record.scanLng!)
+    : null;
 
   return (
     <div className="w-full max-w-md mx-auto rounded-3xl bg-card border border-border p-5 sm:p-6 shadow-card text-fg animate-fadeIn">
@@ -284,7 +300,7 @@ export function AttendanceResultCard({
           Self-attendance recorded to your UniKL Hub tracker
         </p>
 
-        {/* Match Source Badge */}
+        {/* Match Source & Location Verification Badges */}
         <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
           {structuredVerified ? (
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
@@ -302,7 +318,63 @@ export function AttendanceResultCard({
               <span>UniKL ECITIE Session #{ecitieMeta.sessionId}</span>
             </span>
           )}
+          {record.scanLocationStatus === 'on_campus' && (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+              <MapPin size={13} aria-hidden={true} />
+              <span>On Campus ✓</span>
+            </span>
+          )}
+          {record.scanLocationStatus === 'off_campus_flagged' && (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold bg-rose-600 text-white border border-rose-700 shadow-sm">
+              <AlertTriangle size={13} aria-hidden={true} />
+              <span>
+                Off-Campus Flagged ({formatOffCampusDistanceLabel(record.scanDistanceM)})
+              </span>
+            </span>
+          )}
+          {record.scanLocationStatus === 'online' && (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/30">
+              <Wifi size={13} aria-hidden={true} />
+              <span>Online Class</span>
+            </span>
+          )}
         </div>
+
+        {/* Location Verification Details */}
+        {record.scanLocationStatus === 'on_campus' && (
+          <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 mt-2">
+            {record.scanCampusName || record.scanLocationLabel || 'UniKL Campus'}
+            {hasScanDistance ? ` • ${record.scanDistanceM} m from campus` : ''}
+          </p>
+        )}
+
+        {record.scanLocationStatus === 'off_campus_flagged' && (
+          <div className="mt-2.5 w-full rounded-2xl bg-rose-500/10 border border-rose-500/35 px-3.5 py-2.5 text-left space-y-1">
+            {record.scanLocationLabel && (
+              <p className="text-xs font-bold text-rose-700 dark:text-rose-200">
+                Area: {record.scanLocationLabel}
+              </p>
+            )}
+            {record.scanCampusName && (
+              <p className="text-[11px] font-medium text-rose-700/90 dark:text-rose-300/90">
+                Nearest campus: {record.scanCampusName}
+                {hasScanDistance ? ` (${record.scanDistanceM} m)` : ''}
+              </p>
+            )}
+            {scanMapUrl && (
+              <a
+                href={scanMapUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-xs font-extrabold text-rose-700 dark:text-rose-200 underline hover:opacity-85"
+              >
+                <ExternalLink size={12} aria-hidden={true} />
+                <span>View on Map</span>
+              </a>
+            )}
+          </div>
+        )}
+
         {ecitieMeta && (
           <p className="text-[11px] font-medium text-muted mt-1.5">
             Portal QR timestamp: {ecitieMeta.datetimeRaw}

@@ -755,6 +755,14 @@ export function mergePortalSyncWithRecords(
           remark: prevMatch?.remark || mapped.defaultRemark,
           qrFingerprint: prevMatch?.qrFingerprint,
           scannedAt: prevMatch?.scannedAt,
+          scanLat: prevMatch?.scanLat,
+          scanLng: prevMatch?.scanLng,
+          scanAccuracyM: prevMatch?.scanAccuracyM,
+          scanLocationStatus: prevMatch?.scanLocationStatus,
+          scanLocationLabel: prevMatch?.scanLocationLabel,
+          scanCampusName: prevMatch?.scanCampusName,
+          scanDistanceM: prevMatch?.scanDistanceM,
+          scanLocationAt: prevMatch?.scanLocationAt,
           updatedAt: nowIso,
         });
       }

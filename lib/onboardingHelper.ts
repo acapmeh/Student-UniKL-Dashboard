@@ -1,6 +1,6 @@
 export type SpotlightPlacement = 'right' | 'top' | 'bottom' | 'left';
 
-export const APP_GUIDE_VERSION = 2;
+export const APP_GUIDE_VERSION = 3;
 
 export interface OnboardingStep {
   id: string;
@@ -68,16 +68,17 @@ export const DESKTOP_ONBOARDING_STEPS: OnboardingStep[] = [
     id: 'sidebar-attendance',
     badge: 'Button 3 of 13 · Class Check-In',
     buttonLabel: 'Attendance',
-    title: 'QR Self-Attendance & Portal Sync',
+    title: 'QR Self-Attendance, GPS & Portal Sync',
     description:
-      'Open the zoomable QR camera to scan lecturer attendance QRs and monitor your attendance percentage per subject above UniKL’s 80% rule.',
+      'Scan lecturer attendance QRs with campus GPS verification (500 m geofence around UniKL UBIS QCM & Jalan Gurney) and track your attendance percentage above UniKL’s 80% rule.',
     highlights: [
-      'Detects UniKL ECITIE class QRs and hands off cleanly to UniKL Link',
-      'Syncs official Portal attendance percentages for early low-attendance warnings',
+      'Verifies On Campus ✓ (<= 500 m), flags Off-Campus scans, and auto-detects Online Classes',
+      'Detects UniKL ECITIE QRs and syncs official Portal attendance for early warnings',
     ],
     accent: 'indigo',
     targetSelector: '[data-tour="sidebar-attendance"]',
     preferredPlacement: 'right',
+    featureVersion: 3,
   },
   {
     id: 'sidebar-tasks',
@@ -193,16 +194,17 @@ export const DESKTOP_ONBOARDING_STEPS: OnboardingStep[] = [
     id: 'sidebar-settings',
     badge: 'Button 11 of 13 · Account & Look',
     buttonLabel: 'Theme & Settings',
-    title: 'Profile, Push Alerts & 2FA Security',
+    title: 'Profile, Push Alerts, 2FA & Retention',
     description:
-      'Edit your profile, configure high-priority lock-screen background push alerts and custom chime, switch themes, check for updates, or enable 2FA.',
+      'Edit your profile, configure lock-screen push alerts, enable 2FA security, review the 6-month (180-day) inactive account retention policy, or switch themes.',
     highlights: [
-      'Includes Android/Samsung tips so closed-app alerts pop up reliably',
-      'Replay this arrow guide anytime from the sidebar or Settings',
+      'Accounts inactive for 180 days are auto-cleaned with 30-day & 7-day email warnings',
+      'Includes Android/Samsung push tips and replayable App Guide controls',
     ],
     accent: 'sky',
     targetSelector: '[data-tour="sidebar-settings"]',
     preferredPlacement: 'right',
+    featureVersion: 3,
   },
   {
     id: 'ai-study-helper',
@@ -274,17 +276,18 @@ export const MOBILE_ONBOARDING_STEPS: OnboardingStep[] = [
     id: 'mobile-scan',
     badge: 'Button 3 of 14 · Quick QR Button',
     buttonLabel: 'Scan',
-    title: 'Instant QR Attendance Scanner',
+    title: 'QR Attendance Scanner & Campus GPS',
     description:
-      'Tap this raised Scan button in class to launch the zoomable QR camera immediately—or check your per-subject attendance percentages.',
+      'Tap this raised Scan button in class to launch the zoomable QR camera with automatic 500 m campus GPS verification (QCM & Jalan Gurney) or Online Class tagging.',
     highlights: [
-      'Supports 1x–3x pinch/slider zoom, torch toggle & QR image upload',
-      'Recognizes UniKL ECITIE class QR codes and hands off to UniKL Link',
+      'Stamps On Campus ✓ or Off-Campus Flagged on F2F scans & skips GPS block for Online Classes',
+      'Supports 1x–3x pinch/slider zoom, torch toggle, QR upload & UniKL ECITIE handoff',
     ],
     accent: 'indigo',
     targetSelector: '[data-tour="mobile-scan"]',
     preferredPlacement: 'top',
     requiresMobileDrawer: false,
+    featureVersion: 3,
   },
   {
     id: 'mobile-tasks',
@@ -417,16 +420,17 @@ export const MOBILE_ONBOARDING_STEPS: OnboardingStep[] = [
     id: 'drawer-settings',
     badge: 'Button 12 of 14 · Inside Menu',
     buttonLabel: 'Theme & Settings',
-    title: 'Profile, Push Alerts & 2FA',
+    title: 'Profile, Push Alerts, 2FA & Retention',
     description:
-      'Configure high-priority lock-screen notifications, update your profile, turn on 2FA security, or replay this App Guide anytime.',
+      'Configure lock-screen notifications, update your profile, enable 2FA security, or review the 6-month (180-day) inactive account retention policy.',
     highlights: [
-      'Includes Android/Samsung tips & Sign Out All Devices protection',
+      '180-day auto-cleanup sends 30-day & 7-day email warnings before account removal',
     ],
     accent: 'sky',
     targetSelector: '[data-tour="sidebar-settings"]',
     preferredPlacement: 'top',
     requiresMobileDrawer: true,
+    featureVersion: 3,
   },
   {
     id: 'ai-study-helper',

@@ -115,6 +115,14 @@ export function LeaveRemarkModal({
       qrFingerprint: existingRecord?.qrFingerprint,
       remark: trimmedRemark || undefined,
       scannedAt: existingRecord?.scannedAt,
+      scanLat: existingRecord?.scanLat,
+      scanLng: existingRecord?.scanLng,
+      scanAccuracyM: existingRecord?.scanAccuracyM,
+      scanLocationStatus: existingRecord?.scanLocationStatus,
+      scanLocationLabel: existingRecord?.scanLocationLabel,
+      scanCampusName: existingRecord?.scanCampusName,
+      scanDistanceM: existingRecord?.scanDistanceM,
+      scanLocationAt: existingRecord?.scanLocationAt,
       updatedAt: nowIso,
     };
 

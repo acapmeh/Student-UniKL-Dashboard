@@ -17,6 +17,7 @@ import {
 import {
   AccommodationType,
   Achievement,
+  AttendanceLocationStatus,
   AttendanceRecord,
   AttendanceSource,
   AttendanceStatus,
@@ -251,6 +252,14 @@ interface DbAttendanceRecord {
   qr_fingerprint?: string | null;
   remark?: string | null;
   scanned_at?: string | null;
+  scan_lat?: number | null;
+  scan_lng?: number | null;
+  scan_accuracy_m?: number | null;
+  scan_location_status?: AttendanceLocationStatus | null;
+  scan_location_label?: string | null;
+  scan_campus_name?: string | null;
+  scan_distance_m?: number | null;
+  scan_location_at?: string | null;
   updated_at?: string;
   created_at?: string;
 }
@@ -277,6 +286,26 @@ export function toDbAttendanceRecord(
     qr_fingerprint: record.qrFingerprint || null,
     remark: record.remark || null,
     scanned_at: record.scannedAt || null,
+    scan_lat:
+      typeof record.scanLat === 'number' && Number.isFinite(record.scanLat)
+        ? record.scanLat
+        : null,
+    scan_lng:
+      typeof record.scanLng === 'number' && Number.isFinite(record.scanLng)
+        ? record.scanLng
+        : null,
+    scan_accuracy_m:
+      typeof record.scanAccuracyM === 'number' && Number.isFinite(record.scanAccuracyM)
+        ? Math.round(record.scanAccuracyM)
+        : null,
+    scan_location_status: record.scanLocationStatus || null,
+    scan_location_label: record.scanLocationLabel || null,
+    scan_campus_name: record.scanCampusName || null,
+    scan_distance_m:
+      typeof record.scanDistanceM === 'number' && Number.isFinite(record.scanDistanceM)
+        ? Math.round(record.scanDistanceM)
+        : null,
+    scan_location_at: record.scanLocationAt || null,
     updated_at: updatedAt,
   };
 }
@@ -298,6 +327,26 @@ export function fromDbAttendanceRecord(d: DbAttendanceRecord): AttendanceRecord 
     qrFingerprint: d.qr_fingerprint || undefined,
     remark: d.remark || undefined,
     scannedAt: d.scanned_at || undefined,
+    scanLat:
+      typeof d.scan_lat === 'number' && Number.isFinite(d.scan_lat)
+        ? d.scan_lat
+        : undefined,
+    scanLng:
+      typeof d.scan_lng === 'number' && Number.isFinite(d.scan_lng)
+        ? d.scan_lng
+        : undefined,
+    scanAccuracyM:
+      typeof d.scan_accuracy_m === 'number' && Number.isFinite(d.scan_accuracy_m)
+        ? d.scan_accuracy_m
+        : undefined,
+    scanLocationStatus: d.scan_location_status || undefined,
+    scanLocationLabel: d.scan_location_label || undefined,
+    scanCampusName: d.scan_campus_name || undefined,
+    scanDistanceM:
+      typeof d.scan_distance_m === 'number' && Number.isFinite(d.scan_distance_m)
+        ? d.scan_distance_m
+        : undefined,
+    scanLocationAt: d.scan_location_at || undefined,
     updatedAt: d.updated_at || d.created_at,
   };
 }
